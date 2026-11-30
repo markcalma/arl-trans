@@ -419,10 +419,42 @@ pm2 restart arl-redact
 - Mark and Greg compare Stockton/Exton Load Board tabs line-by-line against Gary's manual version
 - Also run DO flow to verify MCL updates correctly
 
-**Next session:**
-- Deploy session 14 build to VPS: `cd /opt/arl-trans && git pull && cd dashboard && npm run build && pm2 restart arl-dashboard`
-- Update VPS Google Sheet IDs if Gary shared copy Sheet URLs — update `GOOGLE_SHEET_ID_LOADBOARD` and `GOOGLE_SHEET_ID_MASTER` in `/opt/arl-trans/dashboard/.env.local`
-- Saturday Nov 28 parallel test with Gary — compare Sheets output vs manual
+**What was done (session 15 — 2026-11-29 to 2026-12-01):**
+- **Deployed session 14 to VPS** via `upload-build.mjs` (build locally, SFTP upload). VPS has 94% CPU steal time — always build locally and upload, never build on VPS directly.
+- **Greg's Nov 29 email** (recap of Gary call): Water report → Load Board only (confirmed). New columns needed: carrier (SSL full name), vessel, container size. Gate fee: Amercare = "pay gate fee", Team Three = none. Destination: use column A of water report; "New York" = Exton. BL = house BL; FW-BL = steamship line BL (Greg's transcript said "SW-BL" — file says "FW-BL"). Blue highlighting: new or changed rows = blue, unchanged rows lose blue on next sync.
+- **Analysed Gary's two Excel files** (`materials/gary excel nov 28/`): These are Gary's MANUAL cross-check reference — NOT a new email input format. The app still reads raw Amercare/ACR emails as before. Gary built his Excel from the same water report to compare against what the app writes to the Load Board.
+- **Load Board column layout confirmed** from Google Sheet screenshots (STOCKTON tab):
+  - A: free days (b) | B: SSL | C: VESSEL | D: CONTAINER SIZE | E: Container # | F: HOUSE BOL
+  - G: Load # (Truckman) | H: REF # | I: DATE D.O. RECEIVED | J: ETA | K: Delivery Location
+  - L: TERMINAL | M: MSC Chassis | N: EXAM or COMMENTS | O: LFD | P: Out-gate Date | ...
+  - Y: COMMENTS (gate fee: "$55 gate fee paid" for Amercare rows, blank for Team Three)
+  - AA: CONTAINER # (dup) | AB: Delivery Location (dup) | AC: Ocean BOL # (FW-BL) | AD: TERMINAL (dup)
+- **Gaps identified** — what the app currently writes vs what Gary's sheet has:
+  - Format A (simple AMERCARE xlsx): extracts container/ETA/freeDays/PO/BL/terminal. Missing: carrier name, vessel, SSL BL (col 6 "SSL BL" exists but not extracted), LFD (not in format)
+  - Format B (ACR xlsm): extracts most fields. Missing: vessel (exists in file, not extracted), LFD (exists, not extracted), ocean BOL/FW-BL (exists, not extracted)
+  - Load Board upsert writes A–L only. Missing writes: O (LFD), Y (gate fee comment), AC (Ocean BOL #)
+- **NOT coded yet** — waiting for next session. Need to check raw ACR xlsm column positions for vessel, LFD, FW-BL before writing code.
+
+**Key decisions (session 15):**
+- **Build locally, upload via `node upload-build.mjs`** — VPS CPU steal makes on-server builds take 25+ min; local build takes 35s. This is now the standard deploy method.
+- **Gary's Excel = cross-check only** — not a new input. App continues reading raw Amercare/ACR emails.
+- **Gate fee** = "$55 gate fee paid" in column Y (COMMENTS). All Amercare rows, never Team Three.
+- **FW-BL** (not SW-BL) = column AC "Ocean BOL #" on the Load Board.
+- **LFD** = column O on the Load Board. Not currently written.
+
+**Next session — what to code:**
+1. Check raw ACR xlsm test file (in `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects\greg materials\email for sample testing\`) for vessel, LFD, and FW-BL column positions
+2. Add `vessel`, `fwBl`, `lfd` fields to `WF1Container` type in `lib/types.ts`
+3. Update `parseAcrXlsm()` in `lib/wf1-parser.ts` to extract vessel, LFD, FW-BL
+4. Update `parseAmercareXlsx()` to extract SSL BL (col 6) as `fwBl`
+5. Update `upsertWF1ContainersToLoadBoard()` in `lib/sheets.ts` to write col O (LFD), col Y (gate fee), col AC (Ocean BOL #)
+6. Add gate fee logic: sourceFormat 'excel'/'text' → "$55 gate fee paid", 'team3' → blank
+7. Build locally and deploy: `node upload-build.mjs` from `dashboard/`
+
+**How to continue after compaction:**
+Tell Claude: "Continue from session 15 checkpoint. We identified gaps between what the app writes to the Load Board and what Gary's cross-check Excel has. The plan is in CLAUDE.md under 'Next session — what to code'. Start with step 1: check the raw ACR xlsm for vessel/LFD/FW-BL column positions, then implement steps 2–6."
+
+**Other pending (lower priority):**
 - Add Nginx + SSL once team confirms VPS is stable
 - Set up ops@arl-trans.com shared Gmail inbox when IT confirms
 - WF2/WF3 when PortPro API access arrives

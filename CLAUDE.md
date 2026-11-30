@@ -451,8 +451,31 @@ pm2 restart arl-redact
 6. Add gate fee logic: sourceFormat 'excel'/'text' → "$55 gate fee paid", 'team3' → blank
 7. Build locally and deploy: `node upload-build.mjs` from `dashboard/`
 
+**What was done (session 16 — 2026-12-01):**
+- **Greg's question** (via Mark): "Is what Gary did new scope or just an advance? Can Claude review his sheet against ours?"
+- **Answered**: Gary's Excel is the parallel cross-check reference (not new scope). We can compare programmatically.
+- **New fields implemented** (`lib/types.ts`, `lib/wf1-parser.ts`, `lib/sheets.ts`):
+  - ACR xlsm: `vessel` (col 12 "Trunk Vessel"), `fwBl` (col 25 "FW-BL"), `lfd` (computed: ETA + freeDays), `gateFee` = "$55 gate fee paid"
+  - AMERCARE xlsx: `fwBl` (col 6 "SSL BL"), `lfd` computed, `gateFee` = "$55 gate fee paid"
+  - Team Three: blank vessel/fwBl/gateFee, lfd computed
+  - Load Board upsert extended: now writes col C (VESSEL), O (LFD), Y (gate fee), AC (FW-BL / Ocean BOL #). Update path uses separate ranges for non-contiguous new columns (skipping M/N ops columns).
+- **Built and deployed** (commit `4089c96`) via `upload-build.mjs`.
+- **compare-gary.mjs written** (`dashboard/scripts/compare-gary.mjs`): reads Gary's two Excel files + pulls Load Board via Google Sheets API, compares container-by-container on freeDays/carrier/vessel/ETA/terminal/LFD/FW-BL.
+- **Comparison ran** — found critical blocker: app can READ the Load Board but cannot WRITE (403 "The caller does not have permission"). Root cause: **28markcalma@gmail.com only has VIEW access on the production Load Board spreadsheet** (`1u061ygyw8iUnle_zthnuKy9wRaAbb-RJIzxrnTleKl8`). Previous session tests that "passed" were writing to a different test sheet. The VPS token issue was a red herring — same 403 happens locally.
+- **Comparison results without fix** (stale data, Nov 28 batch not in sheet):
+  - Exton: 12/150 Gary containers found in Load Board (138 missing), all with blank vessel/carrier (pre-fix rows)
+  - Stockton: 1/259 found (258 missing)
+  - ETA mismatches on matched rows = same container appears in multiple water reports with updated ETAs
+
+**KEY BLOCKER — must fix before next session:**
+The Google account `28markcalma@gmail.com` needs **Editor** (not Viewer) access on:
+- Load Board sheet: `https://docs.google.com/spreadsheets/d/1u061ygyw8iUnle_zthnuKy9wRaAbb-RJIzxrnTleKl8`
+- Master Container List: `https://docs.google.com/spreadsheets/d/1xvVxoJwhTOcLbEOELY1boy8hVnFLhCvZx7DIoCxJ0wQ`
+
+Greg (sheet owner) needs to open each sheet → Share → add `28markcalma@gmail.com` as **Editor**. Once done: re-run `node scripts/compare-gary.mjs` from `dashboard/` to get a proper comparison.
+
 **How to continue after compaction:**
-Tell Claude: "Continue from session 15 checkpoint. We identified gaps between what the app writes to the Load Board and what Gary's cross-check Excel has. The plan is in CLAUDE.md under 'Next session — what to code'. Start with step 1: check the raw ACR xlsm for vessel/LFD/FW-BL column positions, then implement steps 2–6."
+Tell Claude: "Continue from session 16 checkpoint. The blocker is that 28markcalma@gmail.com only has VIEW access on the Load Board. Greg needs to give editor access. Once that's done, run compare-gary.mjs to get the full comparison. The session 15 code (vessel/FW-BL/LFD/gate fee) is already built and deployed — just blocked from writing."
 
 **Other pending (lower priority):**
 - Add Nginx + SSL once team confirms VPS is stable

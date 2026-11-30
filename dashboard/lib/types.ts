@@ -157,6 +157,10 @@ export interface WF1Container {
   bl: string
   po: string
   sealNumber: string
+  vessel?: string        // Trunk Vessel (ACR xlsm col 12)
+  fwBl?: string          // FW-BL / SSL BL / Ocean BOL #
+  lfd?: string           // Last Free Day (computed: ETA + freeDays)
+  gateFee?: string       // Gate fee comment for col Y: "$55 gate fee paid" or ""
 }
 
 export type WF1BatchStatus = 'pending_review' | 'approved' | 'rejected'

@@ -25,6 +25,15 @@ function str(value: unknown): string {
   return String(value).trim()
 }
 
+// Compute Last Free Day = ETA + freeDays calendar days.
+function computeLFD(eta: string, freeDays: number | null): string {
+  if (!eta || freeDays == null || freeDays <= 0) return ''
+  const d = new Date(eta)
+  if (isNaN(d.getTime())) return ''
+  d.setDate(d.getDate() + freeDays)
+  return d.toISOString().split('T')[0]
+}
+
 // ---------------------------------------------------------------------------
 // Excel (.xlsx / .xlsm) parser — handles two formats:
 //
@@ -78,17 +87,23 @@ function parseAmercareXlsx(rows: unknown[][]): WF1Container[] {
     if (!row || row.length === 0) continue
     const containerNumber = str(row[3]) // Col D
     if (!containerNumber || !/^[A-Z]{4}\d{7}$/.test(containerNumber)) continue
+    const eta = normalizeDate(row[1])
+    const days = freeDaysNum(row[2])
     containers.push({
       containerNumber,
       destination: str(row[0]),          // Col A
-      eta: normalizeDate(row[1]),         // Col B
-      freeDays: freeDaysNum(row[2]),      // Col C
-      po: str(row[4]),                    // Col E
-      bl: str(row[5]),                    // Col F: AMERCARE BL
-      terminal: str(row[7]),              // Col H
+      eta,                               // Col B
+      freeDays: days,                    // Col C
+      po: str(row[4]),                   // Col E
+      bl: str(row[5]),                   // Col F: AMERCARE BL
+      fwBl: str(row[6]),                 // Col G: SSL BL (ocean BOL #)
+      terminal: str(row[7]),             // Col H
       sslLine: '',
       size: '',
       sealNumber: '',
+      vessel: '',
+      lfd: computeLFD(eta, days),
+      gateFee: '$55 gate fee paid',
     })
   }
   return containers
@@ -103,17 +118,23 @@ function parseAcrXlsm(rows: unknown[][]): WF1Container[] {
     if (!row || row.length === 0) continue
     const containerNumber = str(row[6]) // Col G
     if (!containerNumber || !/^[A-Z]{4}\d{7}$/.test(containerNumber)) continue
+    const eta = normalizeDate(row[1])
+    const days = freeDaysNum(row[3])
     containers.push({
       containerNumber,
       destination: str(row[0]),          // Col A
-      eta: normalizeDate(row[1]),         // Col B: Revised Carrier FND ETA
-      freeDays: freeDaysNum(row[3]),      // Col D: Number of Days Free Detention
-      sealNumber: str(row[7]),            // Col H
-      size: str(row[9]),                  // Col J: Size/Type
-      bl: str(row[10]),                   // Col K
-      po: str(row[11]),                   // Col L
-      sslLine: str(row[23]),              // Col X: Carrier
-      terminal: str(row[27]),             // Col AB: Terminal - PU Location
+      eta,                               // Col B: Revised Carrier FND ETA
+      freeDays: days,                    // Col D: Number of Days Free Detention
+      sealNumber: str(row[7]),           // Col H
+      size: str(row[9]),                 // Col J: Size/Type
+      bl: str(row[10]),                  // Col K
+      po: str(row[11]),                  // Col L
+      sslLine: str(row[23]),             // Col X: Carrier
+      vessel: str(row[12]),              // Col M: Trunk Vessel
+      fwBl: str(row[25]),                // Col Z: FW-BL (ocean BOL #)
+      terminal: str(row[27]),            // Col AB: Terminal - PU Location
+      lfd: computeLFD(eta, days),
+      gateFee: '$55 gate fee paid',
     })
   }
   return containers
@@ -175,7 +196,7 @@ export function parseTeamThreeSchedule(body: string, subject: string): WF1Contai
     const eta = normalizeDate(etaPort)
     if (!eta) continue
 
-    containers.push({ containerNumber: containerNum, destination, eta, freeDays: 10, sslLine: ssl, terminal, size: '', bl: '', po, sealNumber })
+    containers.push({ containerNumber: containerNum, destination, eta, freeDays: 10, sslLine: ssl, terminal, size: '', bl: '', po, sealNumber, vessel: '', fwBl: '', lfd: computeLFD(eta, 10), gateFee: '' })
   }
 
   return containers
@@ -219,10 +240,11 @@ export function parseWaterReportText(emailBody: string): WF1Container[] {
 
     const containerIdx = parts.findIndex((p) => /^[A-Z]{4}\d{7}$/.test(p))
 
+    const eta = normalizeDate(parts[containerIdx - 1] ?? '')
     containers.push({
       containerNumber,
       destination: 'Stockton, CA',   // work order format is always Stockton
-      eta: normalizeDate(parts[containerIdx - 1] ?? ''),
+      eta,
       freeDays: null,
       sslLine: parts[containerIdx + 4] ?? '',
       terminal: '',
@@ -230,6 +252,10 @@ export function parseWaterReportText(emailBody: string): WF1Container[] {
       bl: '',
       po: parts[0] ?? '',
       sealNumber: parts[containerIdx + 1] ?? '',
+      vessel: '',
+      fwBl: '',
+      lfd: '',
+      gateFee: '',
     })
   }
 

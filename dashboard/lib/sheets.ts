@@ -277,20 +277,28 @@ export async function appendToMasterList(order: WFDOOrder): Promise<void> {
 // WF1 row builders
 // ---------------------------------------------------------------------------
 function buildLoadBoardRow(container: WF1Container): string[] {
-  return [
-    container.freeDays != null ? String(container.freeDays) : '',  // A: SSL FREE DAYS
-    container.sslLine || '',                                         // B: SSL
-    '',                                                              // C: VESSEL
-    container.size || '',                                            // D: SIZE
-    container.containerNumber || '',                                 // E: Container #
-    container.bl || '',                                              // F: HOUSE BOL
-    '',                                                              // G: Load #
-    container.po || '',                                              // H: REF #
-    '',                                                              // I: Date DO RECEIVED
-    container.eta || '',                                             // J: ETA
-    container.destination || '',                                     // K: DELIVERY LOCATION
-    container.terminal || '',                                        // L: TERMINAL
-  ]
+  // 29-element array covering cols A(0) through AC(28).
+  // Sparse: intermediate ops columns (M, N, P-X, Z-AB) left blank.
+  const row: string[] = new Array(29).fill('')
+  row[0]  = container.freeDays != null ? String(container.freeDays) : ''  // A: SSL FREE DAYS
+  row[1]  = container.sslLine || ''                                         // B: SSL
+  row[2]  = container.vessel || ''                                          // C: VESSEL
+  row[3]  = container.size || ''                                            // D: SIZE
+  row[4]  = container.containerNumber || ''                                 // E: Container #
+  row[5]  = container.bl || ''                                              // F: HOUSE BOL
+  row[6]  = ''                                                              // G: Load #
+  row[7]  = container.po || ''                                              // H: REF #
+  row[8]  = ''                                                              // I: Date DO RECEIVED
+  row[9]  = container.eta || ''                                             // J: ETA
+  row[10] = container.destination || ''                                     // K: DELIVERY LOCATION
+  row[11] = container.terminal || ''                                        // L: TERMINAL
+  // M(12), N(13) = blank — ops fills MSC Chassis, EXAM/COMMENTS
+  row[14] = container.lfd || ''                                             // O: LFD
+  // P(15)–X(23) = blank — ops fills Out-gate Date, etc.
+  row[24] = container.gateFee || ''                                         // Y: COMMENTS (gate fee)
+  // Z(25)–AB(27) = blank
+  row[28] = container.fwBl || ''                                            // AC: Ocean BOL # (FW-BL)
+  return row
 }
 
 function buildMasterListRow(container: WF1Container): string[] {
@@ -425,7 +433,14 @@ export async function upsertWF1ContainersToLoadBoard(
       const row = buildLoadBoardRow(container)
       const existingRowNum = existingMap.get(container.containerNumber)
       if (existingRowNum) {
-        updateData.push({ range: `'${tab}'!A${existingRowNum}:L${existingRowNum}`, values: [row] })
+        // Update A:L (WF1 columns), plus O (LFD), Y (gate fee), AC (Ocean BOL #).
+        // M/N left untouched — ops fills MSC Chassis and EXAM/COMMENTS there.
+        updateData.push(
+          { range: `'${tab}'!A${existingRowNum}:L${existingRowNum}`, values: [row.slice(0, 12)] },
+          { range: `'${tab}'!O${existingRowNum}`, values: [[row[14]]] },
+          { range: `'${tab}'!Y${existingRowNum}`, values: [[row[24]]] },
+          { range: `'${tab}'!AC${existingRowNum}`, values: [[row[28]]] },
+        )
         tabUpdated++
       } else {
         newRows.push(row)

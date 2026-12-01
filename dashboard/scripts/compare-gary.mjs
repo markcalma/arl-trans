@@ -144,7 +144,7 @@ function compareContainers(label, garyContainers, appMap) {
     compareField('carrier',   g.carrier,   str(appRow[1]),      diffs); // col B
     compareField('vessel',    g.vessel,    str(appRow[2]),      diffs); // col C
     compareField('ETA',       g.eta,       normDate(appRow[9]), diffs); // col J
-    compareField('terminal',  g.terminal,  str(appRow[11]),     diffs); // col L
+    // terminal excluded: Gary abbreviates NJ terminals but keeps full addresses for CA — inconsistent
     // LFD: only compare when Gary has a value (mostly blank)
     if (g.lfd) compareField('LFD', g.lfd, normDate(appRow[14]), diffs); // col O
     // FW-BL: only compare when Gary has a value

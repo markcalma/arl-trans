@@ -97,7 +97,7 @@ function parseAmercareXlsx(rows: unknown[][]): WF1Container[] {
       po: str(row[4]),                   // Col E
       bl: str(row[5]),                   // Col F: AMERCARE BL
       fwBl: str(row[6]),                 // Col G: SSL BL (ocean BOL #)
-      terminal: str(row[7]).split(' - ')[0].trim(), // Col H (strip full address)
+      terminal: str(row[7]),             // Col H
       sslLine: '',
       size: '',
       sealNumber: '',
@@ -132,7 +132,7 @@ function parseAcrXlsm(rows: unknown[][]): WF1Container[] {
       sslLine: str(row[23]),             // Col X: Carrier
       vessel: str(row[12]),              // Col M: Trunk Vessel
       fwBl: str(row[25]),                // Col Z: FW-BL (ocean BOL #)
-      terminal: str(row[27]).split(' - ')[0].trim(), // Col AB: Terminal - PU Location (strip address)
+      terminal: str(row[27]),            // Col AB: Terminal - PU Location
       lfd: computeLFD(eta, days),
       gateFee: '$55 gate fee paid',
     })

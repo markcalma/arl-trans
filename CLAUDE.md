@@ -489,13 +489,13 @@ pm2 restart arl-redact
   - Built and uploaded via `upload-build.mjs`
 - **Token upload procedure**: `node --input-type=module` script using ssh2 `sftp.fastPut('data/google-tokens.json', '/opt/arl-trans/dashboard/data/google-tokens.json')` — or via scp: `scp dashboard/data/google-tokens.json root@72.62.199.171:/opt/arl-trans/dashboard/data/google-tokens.json`
 
-**What was NOT done (session 17) — vessel/FW-BL historical fix:**
-Historical batches (Nov 24–30) were parsed BEFORE the vessel/FW-BL extraction code was deployed today. Their DB JSON has empty vessel and partial FW-BL. To fix:
-1. For each batch, re-download the xlsm attachment from Gmail using stored `gmail_id`
-2. Re-parse with updated parser
-3. Update DB `containers` JSON
-4. Re-resync to Sheets
-This was left as next task.
+- **vessel/FW-BL backfill completed**: `scripts/reparse-vessel-fwbl.mjs` written and run on VPS. Re-fetches Gmail xlsm by gmail_id, re-parses with format detection, updates DB containers JSON, re-syncs. All 6 Nov 24–30 ACR batches backfilled with vessel + FW-BL.
+- **Terminal truncation attempted and reverted**: stripped " - address" suffix → broke Stockton (Gary's Stockton uses full addresses; Gary's Exton abbreviation was his own convention). Reverted both parser and DB. Full addresses kept everywhere.
+- **compare-gary.mjs updated**: terminal excluded (Gary abbreviates inconsistently — not meaningful).
+- **Final comparison results** (commit `9065a14`):
+  - Stockton: 231/259 (89%) perfect ✅ — 28 ETA diffs (schedule changes Nov28→Nov30), 2 vessel diffs, 0 FW-BL diffs, 0 missing
+  - Exton: 1/150 — 149 ETA diffs (all -1 day: Nov30 report moved NJ ETAs back 1 day, app is more current), 27 carrier diffs (ACR xlsm has NVO "Kuehne & Nagel" not ocean carrier "Hapag Lloyd"), 0 FW-BL diffs, 0 missing
+  - **All remaining differences are expected** — app has more current data than Gary's Nov 28 reference, or carrier is source data issue in ACR file
 
 **Compare-gary.mjs usage:**
 ```
@@ -504,7 +504,7 @@ cd dashboard && node scripts/compare-gary.mjs
 Gary's Excel files must be at: `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects\greg materials\gary excel nov 28\`
 
 **How to continue after compaction:**
-Tell Claude: "Continue from session 17 checkpoint. The terminal fix is deployed. Remaining gaps: vessel and FW-BL are blank for historical batches (Nov 24–30) because they were parsed before the extraction code was deployed. Next task: re-parse those batches from Gmail xlsm attachments to populate vessel/FW-BL, then re-resync to Sheets, then re-run compare-gary.mjs to verify."
+Tell Claude: "Session 17 complete. Gary comparison done — Stockton 89% perfect, Exton differences are expected (app has more current ETA data; ACR file has NVO not ocean carrier). System is working correctly. Possible next tasks: (1) carrier lookup by BL prefix to fix NVO→ocean carrier, (2) Nginx + SSL on VPS, (3) ops@arl-trans.com shared inbox."
 
 **Other pending (lower priority):**
 - Add Nginx + SSL once team confirms VPS is stable

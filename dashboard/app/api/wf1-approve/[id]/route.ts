@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getWF1Batch, updateWF1BatchStatus } from '@/lib/db'
 import { upsertWF1ContainersToLoadBoard, upsertWF1ContainersToMasterList } from '@/lib/sheets'
+import { acquireLock, releaseLock } from '@/lib/resync-lock'
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -11,6 +12,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   }
   if (batch.status !== 'pending_review') {
     return NextResponse.json({ error: 'Batch already processed' }, { status: 400 })
+  }
+
+  if (!acquireLock(id)) {
+    return NextResponse.json({ error: 'Sync already in progress for this batch' }, { status: 409 })
   }
 
   const now = new Date().toISOString()
@@ -27,6 +32,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   const allErrors = [...lbData.errors, ...mlData.errors]
 
+  releaseLock(id)
   updateWF1BatchStatus(id, 'approved', { reviewedAt: now, sheetsWrittenAt: now })
 
   return NextResponse.json({

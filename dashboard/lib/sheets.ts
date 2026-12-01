@@ -321,6 +321,13 @@ function buildMasterListRow(container: WF1Container): string[] {
   ]
 }
 
+// Split an array into chunks of at most `size` elements.
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size))
+  return out
+}
+
 // Get map of tab name → numeric sheetId (needed for formatting requests)
 async function getSheetGids(
   sheets: ReturnType<typeof google.sheets>,
@@ -450,10 +457,12 @@ export async function upsertWF1ContainersToLoadBoard(
 
     try {
       if (updateData.length > 0) {
-        await sheets.spreadsheets.values.batchUpdate({
-          spreadsheetId,
-          requestBody: { valueInputOption: 'USER_ENTERED', data: updateData },
-        })
+        for (const batch of chunk(updateData, 200)) {
+          await sheets.spreadsheets.values.batchUpdate({
+            spreadsheetId,
+            requestBody: { valueInputOption: 'USER_ENTERED', data: batch },
+          })
+        }
       }
       if (newRows.length > 0) {
         const appendRes = await sheets.spreadsheets.values.append({
@@ -517,10 +526,12 @@ export async function upsertWF1ContainersToMasterList(
 
   try {
     if (updateData.length > 0) {
-      await sheets.spreadsheets.values.batchUpdate({
-        spreadsheetId,
-        requestBody: { valueInputOption: 'USER_ENTERED', data: updateData },
-      })
+      for (const batch of chunk(updateData, 200)) {
+        await sheets.spreadsheets.values.batchUpdate({
+          spreadsheetId,
+          requestBody: { valueInputOption: 'USER_ENTERED', data: batch },
+        })
+      }
     }
     if (newRows.length > 0) {
       const appendRes = await sheets.spreadsheets.values.append({

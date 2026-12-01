@@ -35,6 +35,31 @@ function computeLFD(eta: string, freeDays: number | null): string {
 }
 
 // ---------------------------------------------------------------------------
+// Ocean carrier lookup by BL prefix (first 4 chars of fwBl / ocean BOL #).
+// Falls back to empty string if prefix is unknown.
+// ---------------------------------------------------------------------------
+const BL_PREFIX_TO_CARRIER: Record<string, string> = {
+  HLCU: 'Hapag-Lloyd', HLBU: 'Hapag-Lloyd', HLXU: 'Hapag-Lloyd',
+  MSCU: 'MSC',         MSKU: 'MSC',
+  COSU: 'COSCO',       CCLU: 'COSCO',
+  EVRU: 'Evergreen',   EISU: 'Evergreen',   TRKU: 'Evergreen',
+  OOLU: 'OOCL',
+  ONEY: 'ONE',         ONEU: 'ONE',
+  CMAU: 'CMA CGM',     CGMU: 'CMA CGM',
+  MAEU: 'Maersk',      MRKU: 'Maersk',
+  ZIMU: 'ZIM',
+  YMLU: 'Yang Ming',
+  HDMU: 'HMM',         HMMU: 'HMM',
+  APLU: 'APL',         APHU: 'APL',
+  WHLC: 'Wan Hai Lines',
+}
+
+function inferCarrierFromBl(blNumber: string): string {
+  if (!blNumber) return ''
+  return BL_PREFIX_TO_CARRIER[blNumber.trim().toUpperCase().slice(0, 4)] ?? ''
+}
+
+// ---------------------------------------------------------------------------
 // Excel (.xlsx / .xlsm) parser — handles two formats:
 //
 // Format A — AMERCARE per-location xlsx (EXTON / CARSEN / STOCKTON):
@@ -129,9 +154,9 @@ function parseAcrXlsm(rows: unknown[][]): WF1Container[] {
       size: str(row[9]),                 // Col J: Size/Type
       bl: str(row[10]),                  // Col K
       po: str(row[11]),                  // Col L
-      sslLine: str(row[23]),             // Col X: Carrier
-      vessel: str(row[12]),              // Col M: Trunk Vessel
       fwBl: str(row[25]),                // Col Z: FW-BL (ocean BOL #)
+      sslLine: inferCarrierFromBl(str(row[25])) || str(row[23]), // BL prefix → ocean carrier; fallback to col X
+      vessel: str(row[12]),              // Col M: Trunk Vessel
       terminal: str(row[27]),            // Col AB: Terminal - PU Location
       lfd: computeLFD(eta, days),
       gateFee: '$55 gate fee paid',

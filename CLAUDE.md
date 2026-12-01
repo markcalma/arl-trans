@@ -461,21 +461,50 @@ pm2 restart arl-redact
   - Load Board upsert extended: now writes col C (VESSEL), O (LFD), Y (gate fee), AC (FW-BL / Ocean BOL #). Update path uses separate ranges for non-contiguous new columns (skipping M/N ops columns).
 - **Built and deployed** (commit `4089c96`) via `upload-build.mjs`.
 - **compare-gary.mjs written** (`dashboard/scripts/compare-gary.mjs`): reads Gary's two Excel files + pulls Load Board via Google Sheets API, compares container-by-container on freeDays/carrier/vessel/ETA/terminal/LFD/FW-BL.
-- **Comparison ran** — found critical blocker: app can READ the Load Board but cannot WRITE (403 "The caller does not have permission"). Root cause: **28markcalma@gmail.com only has VIEW access on the production Load Board spreadsheet** (`1u061ygyw8iUnle_zthnuKy9wRaAbb-RJIzxrnTleKl8`). Previous session tests that "passed" were writing to a different test sheet. The VPS token issue was a red herring — same 403 happens locally.
+- **Comparison ran** — found critical blocker: app can READ the Load Board but cannot WRITE (403 "The caller does not have permission"). Root cause: **test-app@clarkeysai.com only has VIEW access on the production Load Board spreadsheet** (`1u061ygyw8iUnle_zthnuKy9wRaAbb-RJIzxrnTleKl8`). Previous session tests that "passed" were writing to a different test sheet. The VPS token issue was a red herring — same 403 happens locally.
 - **Comparison results without fix** (stale data, Nov 28 batch not in sheet):
   - Exton: 12/150 Gary containers found in Load Board (138 missing), all with blank vessel/carrier (pre-fix rows)
   - Stockton: 1/259 found (258 missing)
   - ETA mismatches on matched rows = same container appears in multiple water reports with updated ETAs
 
-**KEY BLOCKER — must fix before next session:**
-The Google account `28markcalma@gmail.com` needs **Editor** (not Viewer) access on:
-- Load Board sheet: `https://docs.google.com/spreadsheets/d/1u061ygyw8iUnle_zthnuKy9wRaAbb-RJIzxrnTleKl8`
-- Master Container List: `https://docs.google.com/spreadsheets/d/1xvVxoJwhTOcLbEOELY1boy8hVnFLhCvZx7DIoCxJ0wQ`
+**What was done (session 17 — 2026-12-01):**
+- **OAuth token expired** — re-authed via web UI (Admin → Re-connect Gmail → test-app@clarkeysai.com). Token saved to `data/google-tokens.json` locally and uploaded to VPS via ssh2/SFTP.
+- **Google account clarification**: app uses `test-app@clarkeysai.com` (not 28markcalma@gmail.com as incorrectly noted in session 16).
+- **Write access unblocked**: Greg gave `test-app@clarkeysai.com` Editor access on both production sheets. Verified LOADBOARD WRITE OK + MASTER WRITE OK locally and VPS.
+- **8 batches resynced to Sheets** (all previously blocked by 403):
+  - Nov 24 excel 503, Nov 25 excel 503, Nov 26 excel 511, Nov 28 excel 516, Nov 29 excel 516, Nov 30 excel 538, Nov 30 team3 96, Nov 30 team3 50
+  - Total: ~3,200+ containers written across STOCKTON + Exton/PA tabs on Load Board, and Master List
+- **compare-gary.mjs ran** — full results:
+  - 0 containers missing from app (all 150 Exton + 259 Stockton present) ✅
+  - Terminal 21% mismatch: app stored full address "APM - 5080 McLester St…", Gary has "APM" → FIXED (see below)
+  - Vessel 100% blank: historical batches parsed before vessel code deployed today → re-parse needed
+  - FW-BL 22-24% blank: same — historical batches
+  - ETA differs: app has more current Nov 29/30 data; Gary's reference was Nov 28 — not a bug
+  - Carrier 18% (Hapag Lloyd shown as "Kuehne & Nagel"): ACR file has NVO in SSL column — source data issue
+- **Terminal fix deployed** (commit `63e1035`):
+  - `parseAmercareXlsx`: `str(row[7]).split(' - ')[0].trim()`
+  - `parseAcrXlsm`: `str(row[27]).split(' - ')[0].trim()`
+  - Patched all 8 batch JSON records in VPS DB directly
+  - Re-resynced all 8 batches → all rows updated with short terminal codes
+  - Built and uploaded via `upload-build.mjs`
+- **Token upload procedure**: `node --input-type=module` script using ssh2 `sftp.fastPut('data/google-tokens.json', '/opt/arl-trans/dashboard/data/google-tokens.json')` — or via scp: `scp dashboard/data/google-tokens.json root@72.62.199.171:/opt/arl-trans/dashboard/data/google-tokens.json`
 
-Greg (sheet owner) needs to open each sheet → Share → add `28markcalma@gmail.com` as **Editor**. Once done: re-run `node scripts/compare-gary.mjs` from `dashboard/` to get a proper comparison.
+**What was NOT done (session 17) — vessel/FW-BL historical fix:**
+Historical batches (Nov 24–30) were parsed BEFORE the vessel/FW-BL extraction code was deployed today. Their DB JSON has empty vessel and partial FW-BL. To fix:
+1. For each batch, re-download the xlsm attachment from Gmail using stored `gmail_id`
+2. Re-parse with updated parser
+3. Update DB `containers` JSON
+4. Re-resync to Sheets
+This was left as next task.
+
+**Compare-gary.mjs usage:**
+```
+cd dashboard && node scripts/compare-gary.mjs
+```
+Gary's Excel files must be at: `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects\greg materials\gary excel nov 28\`
 
 **How to continue after compaction:**
-Tell Claude: "Continue from session 16 checkpoint. The blocker is that 28markcalma@gmail.com only has VIEW access on the Load Board. Greg needs to give editor access. Once that's done, run compare-gary.mjs to get the full comparison. The session 15 code (vessel/FW-BL/LFD/gate fee) is already built and deployed — just blocked from writing."
+Tell Claude: "Continue from session 17 checkpoint. The terminal fix is deployed. Remaining gaps: vessel and FW-BL are blank for historical batches (Nov 24–30) because they were parsed before the extraction code was deployed. Next task: re-parse those batches from Gmail xlsm attachments to populate vessel/FW-BL, then re-resync to Sheets, then re-run compare-gary.mjs to verify."
 
 **Other pending (lower priority):**
 - Add Nginx + SSL once team confirms VPS is stable

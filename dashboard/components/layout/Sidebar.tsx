@@ -3,15 +3,18 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { FileSpreadsheet, FileText, LogOut, Settings, Truck } from 'lucide-react'
+import {
+  FileText, LayoutDashboard, FileSpreadsheet, LogOut, Settings, Truck, WifiOff,
+} from 'lucide-react'
 
 const navItems = [
-  { href: '/', label: 'Water Report', sublabel: 'WF1', icon: FileSpreadsheet, countKey: 'wf1Count' as const },
-  { href: '/wf-do', label: 'DO Redaction', sublabel: 'WF-DO', icon: FileText, countKey: 'doCount' as const },
+  { href: '/',              label: 'Dashboard',     sublabel: '',      icon: LayoutDashboard, countKey: null },
+  { href: '/water-report',  label: 'Water Reports', sublabel: 'WF1',   icon: FileSpreadsheet, countKey: 'wf1Count' as const },
+  { href: '/wf-do',         label: 'DO Redaction',  sublabel: 'WF-DO', icon: FileText,        countKey: 'doCount'  as const },
 ]
 
 const systemItems = [
-  { href: '/admin', label: 'Admin', sublabel: '', icon: Settings },
+  { href: '/admin', label: 'Admin', icon: Settings },
 ]
 
 export function Sidebar() {
@@ -19,6 +22,8 @@ export function Sidebar() {
   const router = useRouter()
   const [counts, setCounts] = useState<{ doCount: number; wf1Count: number } | null>(null)
   const [gmailConnected, setGmailConnected] = useState<boolean | null>(null)
+  const [gmailEmail, setGmailEmail] = useState<string | null>(null)
+  const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
     async function fetchCounts() {
@@ -33,6 +38,7 @@ export function Sidebar() {
         if (res.ok) {
           const data = await res.json()
           setGmailConnected(data.connected)
+          setGmailEmail(data.email ?? null)
         }
       } catch { /* ignore */ }
     }
@@ -40,7 +46,7 @@ export function Sidebar() {
     fetchCounts()
     fetchGmail()
     const countsId = setInterval(fetchCounts, 30_000)
-    const gmailId = setInterval(fetchGmail, 60_000)
+    const gmailId  = setInterval(fetchGmail,  60_000)
     return () => { clearInterval(countsId); clearInterval(gmailId) }
   }, [])
 
@@ -52,6 +58,20 @@ export function Sidebar() {
     router.refresh()
   }
 
+  async function handleReconnect() {
+    setReconnecting(true)
+    try {
+      const res = await fetch('/api/auth/gmail/connect')
+      const data = await res.json()
+      if (data.url) window.location.href = data.url
+    } catch {
+      setReconnecting(false)
+    }
+  }
+
+  const isActive = (href: string) =>
+    href === '/' ? pathname === '/' : pathname.startsWith(href)
+
   return (
     <aside className="w-56 min-h-screen bg-gray-950 border-r border-gray-800 flex flex-col shrink-0">
       {/* Logo */}
@@ -62,6 +82,26 @@ export function Sidebar() {
         <span className="text-sm font-semibold text-gray-100">ARL-Trans</span>
       </div>
 
+      {/* Gmail disconnected banner — shown prominently above nav */}
+      {gmailConnected === false && (
+        <div className="mx-2 mt-3 bg-red-950 border border-red-800 rounded-xl px-3 py-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <WifiOff size={13} className="text-red-400 shrink-0" />
+            <p className="text-[12px] font-semibold text-red-300">Gmail disconnected</p>
+          </div>
+          <p className="text-[11px] text-red-500 leading-relaxed">
+            New emails won&apos;t be processed until you reconnect.
+          </p>
+          <button
+            onClick={handleReconnect}
+            disabled={reconnecting}
+            className="w-full text-[12px] font-semibold text-white bg-red-600 hover:bg-red-500 disabled:opacity-60 rounded-lg px-3 py-1.5 transition-colors"
+          >
+            {reconnecting ? 'Opening Google…' : 'Reconnect Gmail →'}
+          </button>
+        </div>
+      )}
+
       {/* Nav */}
       <nav className="flex-1 px-2 py-4 space-y-5">
         <div>
@@ -70,8 +110,8 @@ export function Sidebar() {
           </p>
           <div className="space-y-0.5">
             {navItems.map(({ href, label, sublabel, icon: Icon, countKey }) => {
-              const active = pathname === href
-              const count = counts?.[countKey] ?? 0
+              const active = isActive(href)
+              const count = countKey ? (counts?.[countKey] ?? 0) : 0
               return (
                 <Link
                   key={href}
@@ -91,9 +131,11 @@ export function Sidebar() {
                     )}
                   </div>
                   <span>{label}</span>
-                  <span className={`ml-auto font-mono text-[10px] ${active ? 'text-blue-200' : 'text-gray-600'}`}>
-                    {sublabel}
-                  </span>
+                  {sublabel && (
+                    <span className={`ml-auto font-mono text-[10px] ${active ? 'text-blue-200' : 'text-gray-600'}`}>
+                      {sublabel}
+                    </span>
+                  )}
                 </Link>
               )
             })}
@@ -106,7 +148,7 @@ export function Sidebar() {
           </p>
           <div className="space-y-0.5">
             {systemItems.map(({ href, label, icon: Icon }) => {
-              const active = pathname === href
+              const active = isActive(href)
               return (
                 <Link
                   key={href}
@@ -128,16 +170,12 @@ export function Sidebar() {
 
       {/* Footer: Gmail status + Sign out */}
       <div className="px-2 py-3 border-t border-gray-800 space-y-1">
-        {gmailConnected !== null && (
+        {gmailConnected === true && (
           <div className="flex items-center gap-2 px-3 py-1.5">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${gmailConnected ? 'bg-green-500' : 'bg-red-500'}`} />
-            {gmailConnected ? (
-              <span className="text-[11px] text-gray-500">Gmail connected</span>
-            ) : (
-              <Link href="/admin" className="text-[11px] text-red-400 hover:text-red-300 transition-colors">
-                Gmail disconnected
-              </Link>
-            )}
+            <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+            <span className="text-[11px] text-gray-500 truncate">
+              {gmailEmail ?? 'Gmail connected'}
+            </span>
           </div>
         )}
         <button

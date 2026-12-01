@@ -328,6 +328,117 @@ export function etaUpdateGmailIdExists(gmailId: string): boolean {
   return Boolean(row)
 }
 
+// ---------------------------------------------------------------------------
+// Dashboard data
+// ---------------------------------------------------------------------------
+
+export interface DashboardData {
+  lfdExpired: WF1Container[]
+  lfdUrgent: WF1Container[]       // today or tomorrow
+  lfdSoon: WF1Container[]         // 3–5 days
+  lfdSafe: WF1Container[]         // 6+ days
+  pendingWF1Count: number
+  pendingDOCount: number
+  readyDOCount: number
+  weeklyArrivals: { date: string; containers: WF1Container[] }[]
+  locationSummary: { location: string; count: number }[]
+}
+
+export function getDashboardData(): DashboardData {
+  const db = getDb()
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const todayStr = today.toISOString().slice(0, 10)
+  const tomorrowStr = new Date(today.getTime() + 1 * 86400000).toISOString().slice(0, 10)
+  const in5DaysStr = new Date(today.getTime() + 5 * 86400000).toISOString().slice(0, 10)
+  const in7DaysStr = new Date(today.getTime() + 7 * 86400000).toISOString().slice(0, 10)
+
+  // All approved batches newest-first; deduplicate containers by container# (keep latest)
+  const rows = db.prepare(
+    "SELECT received_at, containers FROM water_report_batches WHERE status = 'approved' ORDER BY received_at DESC"
+  ).all() as { received_at: string; containers: string }[]
+
+  const seen = new Set<string>()
+  const allContainers: WF1Container[] = []
+
+  for (const row of rows) {
+    let containers: WF1Container[] = []
+    try { containers = JSON.parse(row.containers) } catch { continue }
+    for (const c of containers) {
+      if (c.containerNumber && !seen.has(c.containerNumber)) {
+        seen.add(c.containerNumber)
+        allContainers.push(c)
+      }
+    }
+  }
+
+  const lfdExpired: WF1Container[] = []
+  const lfdUrgent: WF1Container[] = []
+  const lfdSoon: WF1Container[] = []
+  const lfdSafe: WF1Container[] = []
+
+  for (const c of allContainers) {
+    if (!c.lfd) continue
+    const lfd = c.lfd.slice(0, 10)
+    if (lfd < todayStr) {
+      lfdExpired.push(c)
+    } else if (lfd <= tomorrowStr) {
+      lfdUrgent.push(c)
+    } else if (lfd <= in5DaysStr) {
+      lfdSoon.push(c)
+    } else {
+      lfdSafe.push(c)
+    }
+  }
+
+  const pendingWF1 = db.prepare(
+    "SELECT COUNT(*) as cnt FROM water_report_batches WHERE status = 'pending_review'"
+  ).get() as { cnt: number }
+
+  const pendingDO = db.prepare(
+    "SELECT COUNT(*) as cnt FROM delivery_orders WHERE status = 'pending_redaction'"
+  ).get() as { cnt: number }
+
+  const readyDO = db.prepare(
+    "SELECT COUNT(*) as cnt FROM delivery_orders WHERE status = 'redacted'"
+  ).get() as { cnt: number }
+
+  const weeklyMap = new Map<string, WF1Container[]>()
+  for (const c of allContainers) {
+    if (!c.eta) continue
+    const eta = c.eta.slice(0, 10)
+    if (eta >= todayStr && eta <= in7DaysStr) {
+      if (!weeklyMap.has(eta)) weeklyMap.set(eta, [])
+      weeklyMap.get(eta)!.push(c)
+    }
+  }
+  const weeklyArrivals = Array.from(weeklyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, containers]) => ({ date, containers }))
+
+  const locationMap = new Map<string, number>()
+  for (const c of allContainers) {
+    const loc = c.destination || 'Unknown'
+    locationMap.set(loc, (locationMap.get(loc) ?? 0) + 1)
+  }
+  const locationSummary = Array.from(locationMap.entries())
+    .sort(([, a], [, b]) => b - a)
+    .map(([location, count]) => ({ location, count }))
+
+  return {
+    lfdExpired,
+    lfdUrgent,
+    lfdSoon,
+    lfdSafe,
+    pendingWF1Count: pendingWF1.cnt,
+    pendingDOCount: pendingDO.cnt,
+    readyDOCount: readyDO.cnt,
+    weeklyArrivals,
+    locationSummary,
+  }
+}
+
 export function insertETAUpdate(record: {
   id: string
   gmailId: string

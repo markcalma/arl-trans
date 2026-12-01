@@ -536,8 +536,47 @@ Gary's Excel files must be at: `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects
 - **Standard deploy**: build locally (`npm run build`) → `node upload-build.mjs` from `dashboard/`
 - **VPS SSH via ssh2**: `cd dashboard && node -e "const {Client}=require('ssh2'); ..."` — sshpass not available on Windows
 
-**How to continue after compaction:**
-Tell Claude: "Session 18 complete. Dashboard plan is ready. Next task: build the dashboard — LFD alerts, pending actions, weekly arrivals, location summary. Data from SQLite. Home page replaces water report list. Water report moves to /water-report. Also do UI/UX improvements: bigger text, plain English labels, persistent success messages, confirmation dialogs. See CLAUDE.md session 18 for full plan."
+**What was done (session 19 — 2026-12-01):**
+- **Dashboard built** (`app/page.tsx` rewritten):
+  - LFD donut chart (Recharts `PieChart`) — total containers in center, ring segments red/orange/yellow/green
+  - Urgent container list below chart — expired + today/tomorrow containers listed by name and LFD date
+  - Location horizontal bar chart (`BarChart` layout="vertical") — containers per destination with count labels
+  - Action Needed banners with lucide-react icons — yellow/blue/green for water reports/DOs/ready-to-send
+  - This Week's Arrivals table — containers by ETA date grouped by day
+  - `AutoRefresh` every 30s, all data from SQLite (no Sheets API on page load)
+- **Water Reports moved to `/water-report`** — same WF1BatchList, new URL
+- **Recharts installed** (`npm install recharts`)
+- **New components**: `LFDDonutChart.tsx`, `LocationBarChart.tsx` (both `'use client'`)
+- **`getDashboardData()`** added to `lib/db.ts` — deduplicates containers by container# (latest batch wins), buckets by LFD, computes weekly arrivals and location summary
+- **Sidebar updated** (`components/layout/Sidebar.tsx`):
+  - Nav: Dashboard (/) + Water Reports (/water-report) + DO Redaction (/wf-do)
+  - Gmail disconnected → prominent red banner in sidebar with **one-click "Reconnect Gmail →" button** (calls `/api/auth/gmail/connect` directly, no need to visit /admin)
+  - Gmail connected → shows email address at bottom
+  - `isActive()` helper handles `/` vs startsWith for sub-routes
+- **NavBar.tsx** updated but not used — layout uses Sidebar. NavBar can be deleted if desired.
+
+**Key decisions (session 19):**
+- **No MCL dashboard** — not enough data yet, DO Redaction page already shows the pipeline. Revisit in 4–6 weeks when team is using app daily.
+- **Dashboard reads Load Board data only** (water_report_batches) for LFD/arrivals/location. DOs shown as action counts only. By design — Load Board is planning view, MCL is record-keeping.
+- **OAuth re-auth is one click** — Reconnect Gmail button is in the sidebar, always visible. Admin page at `/admin` still exists for poller diagnostics.
+
+**OAuth token root cause (fix still needed):**
+The `invalid_grant` error happens because the Google Cloud OAuth app is in **Testing mode** — refresh tokens expire after 7 days. To fix permanently:
+1. Go to Google Cloud Console → APIs & Services → OAuth consent screen
+2. If Publishing status = "Testing", click **Publish App** → **Confirm**
+3. This makes refresh tokens permanent (they won't expire unless revoked)
+4. Note: Publishing with sensitive Gmail scopes may require Google verification, but for a small internal app used by <100 users, approval is usually fast.
+5. **Alternative if publishing is blocked**: set `OAUTH_REDIRECT_URI=http://72.62.199.171:3002/api/auth/gmail/callback` on VPS AND register that URI in Google Cloud Console → Credentials → OAuth client → Authorized redirect URIs. Then re-auth can be done directly from the VPS dashboard instead of locally.
+
+**Standard deploy:**
+```bash
+cd dashboard && npm run build && node upload-build.mjs
+```
+
+**VPS SSH (from dashboard/node_modules):**
+```js
+cd dashboard && node -e "const {Client}=require('ssh2'); c=new Client(); c.on('ready',()=>c.exec('COMMAND',(e,s)=>{s.on('data',d=>process.stdout.write(d));s.stderr.on('data',d=>process.stderr.write(d));s.on('close',()=>c.end())})).connect({host:'72.62.199.171',port:22,username:'root',password:'Bugoykini.72893'})"
+```
 
 **Other pending (lower priority):**
 - Nginx + SSL on VPS once team confirms stable

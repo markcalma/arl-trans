@@ -503,10 +503,44 @@ cd dashboard && node scripts/compare-gary.mjs
 ```
 Gary's Excel files must be at: `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects\greg materials\gary excel nov 28\`
 
+**What was done (session 18 — 2026-12-01):**
+- **Carrier BL prefix lookup built** (`lib/wf1-parser.ts`): `BL_PREFIX_TO_CARRIER` map (25 carriers). `inferCarrierFromBl()` checks first 4 chars of fwBl, overrides ACR xlsm Carrier column (which sometimes has NVO instead of ocean carrier). Fixes the 27 Exton containers showing "Kuehne & Nagel" instead of "Hapag Lloyd". Deployed commit `2199a17`.
+- **VPS stability fixes**:
+  - 2GB swap added to VPS (`fallocate -l 2G /swapfile`) — prevents OOM crashes on large batch syncs
+  - Sheets `batchUpdate` chunked at 200 ranges per call (`lib/sheets.ts`) — was sending 1300+ ranges at once for 532-container batches, spiking memory. Deployed commit `a9fbe5b`.
+- **Race condition fix** (`lib/resync-lock.ts`, approve + resync routes): per-batch in-process lock prevents two concurrent syncs from both appending the same containers as new rows. Returns 409 if same batch is already syncing. Deployed commit `8f3e226`.
+- **Sheet restore incident**: `clear-sheets.mjs` script wiped ALL Load Board tabs (including manually-managed ones like MARK GARY) and the MCL. Lessons learned:
+  - MCL must NEVER be cleared by a script — only DOs can restore it
+  - Load Board manually-managed tabs (MARK GARY, etc.) can't be restored by resyncing
+  - Restored MCL via Google Sheets version history
+  - Restored Load Board from Excel export at `materials/load board tab export 12-1-2026/Copy of Amercare _ ARL Load Board.xlsx` using a one-off import script
+  - `clear-sheets.mjs` deleted from codebase (commit `241c50c`) — too destructive
+- **Data sources clarified**:
+  - Water Report (ACR/Amercare) → Load Board ONLY
+  - Team Three schedule → Load Board ONLY
+  - Delivery Orders → MCL ONLY
+  - Same container appears in all three sources over time
+- **Dashboard plan created** (next session work):
+  - New home page dashboard replacing current water report list
+  - LFD Alert Panel: color-coded buckets (expired/today/3-5 days/safe)
+  - Pending Actions Panel: water reports awaiting approval, DOs awaiting redaction
+  - This Week's Arrivals: containers by ETA date
+  - Location Summary: container counts per Load Board tab
+  - UI/UX improvements: bigger text/buttons, plain English labels, persistent success messages, confirmation dialogs
+  - Data from SQLite only (fast, no Sheets API on page load)
+  - Water Report list moves to `/water-report`, nav updated
+
+**Key decisions (session 18):**
+- **MCL = never clear** — can only be restored from version history or by reprocessing DOs
+- **Load Board tabs = some manually managed** — MARK GARY and others have data the app doesn't write; never wipe without version history backup
+- **Standard deploy**: build locally (`npm run build`) → `node upload-build.mjs` from `dashboard/`
+- **VPS SSH via ssh2**: `cd dashboard && node -e "const {Client}=require('ssh2'); ..."` — sshpass not available on Windows
+
 **How to continue after compaction:**
-Tell Claude: "Session 17 complete. Gary comparison done — Stockton 89% perfect, Exton differences are expected (app has more current ETA data; ACR file has NVO not ocean carrier). System is working correctly. Possible next tasks: (1) carrier lookup by BL prefix to fix NVO→ocean carrier, (2) Nginx + SSL on VPS, (3) ops@arl-trans.com shared inbox."
+Tell Claude: "Session 18 complete. Dashboard plan is ready. Next task: build the dashboard — LFD alerts, pending actions, weekly arrivals, location summary. Data from SQLite. Home page replaces water report list. Water report moves to /water-report. Also do UI/UX improvements: bigger text, plain English labels, persistent success messages, confirmation dialogs. See CLAUDE.md session 18 for full plan."
 
 **Other pending (lower priority):**
-- Add Nginx + SSL once team confirms VPS is stable
-- Set up ops@arl-trans.com shared Gmail inbox when IT confirms
+- Nginx + SSL on VPS once team confirms stable
+- ops@arl-trans.com shared Gmail inbox when IT confirms
+- Truckman load number integration (Gary's ask from Nov 26 meeting)
 - WF2/WF3 when PortPro API access arrives

@@ -560,14 +560,6 @@ Gary's Excel files must be at: `C:\Users\28mar\OneDrive\Dev\greg-clarke\projects
 - **Dashboard reads Load Board data only** (water_report_batches) for LFD/arrivals/location. DOs shown as action counts only. By design — Load Board is planning view, MCL is record-keeping.
 - **OAuth re-auth is one click** — Reconnect Gmail button is in the sidebar, always visible. Admin page at `/admin` still exists for poller diagnostics.
 
-**OAuth token root cause (fix still needed):**
-The `invalid_grant` error happens because the Google Cloud OAuth app is in **Testing mode** — refresh tokens expire after 7 days. To fix permanently:
-1. Go to Google Cloud Console → APIs & Services → OAuth consent screen
-2. If Publishing status = "Testing", click **Publish App** → **Confirm**
-3. This makes refresh tokens permanent (they won't expire unless revoked)
-4. Note: Publishing with sensitive Gmail scopes may require Google verification, but for a small internal app used by <100 users, approval is usually fast.
-5. **Alternative if publishing is blocked**: set `OAUTH_REDIRECT_URI=http://72.62.199.171:3002/api/auth/gmail/callback` on VPS AND register that URI in Google Cloud Console → Credentials → OAuth client → Authorized redirect URIs. Then re-auth can be done directly from the VPS dashboard instead of locally.
-
 **Standard deploy:**
 ```bash
 cd dashboard && npm run build && node upload-build.mjs
@@ -578,8 +570,151 @@ cd dashboard && npm run build && node upload-build.mjs
 cd dashboard && node -e "const {Client}=require('ssh2'); c=new Client(); c.on('ready',()=>c.exec('COMMAND',(e,s)=>{s.on('data',d=>process.stdout.write(d));s.stderr.on('data',d=>process.stderr.write(d));s.on('close',()=>c.end())})).connect({host:'72.62.199.171',port:22,username:'root',password:'Bugoykini.72893'})"
 ```
 
+**What was done (session 20 — 2026-12-03):**
+- **Domain registered**: `arltransops.com` on Namecheap ($12.28/yr). DNS A record → 72.62.199.171.
+- **Nginx + SSL deployed**: Certbot (Let's Encrypt) cert for `arltransops.com`. Auto-renews, expires 2027-03-03. n8n Docker containers (Traefik + n8n) stopped and removed — they were holding port 80.
+- **App now live at `https://arltransops.com`** — replaces `http://72.62.199.171:3002`
+- **OAuth published**: Google Cloud Console → Audience → Published App. Refresh tokens no longer expire every 7 days.
+- **New Web OAuth client created**: old Desktop client replaced with Web application client type (required for redirect URI registration). Registered redirect URIs: `https://arltransops.com/api/auth/gmail/callback` + `http://localhost:3002/api/auth/gmail/callback`.
+- **`OAUTH_REDIRECT_URI` set on VPS**: `https://arltransops.com/api/auth/gmail/callback` — anyone can reconnect Gmail directly from the production URL.
+- **`.env.local` fixed on VPS**: file was corrupted (had shell script content). Rewritten cleanly via SFTP.
+- **New Anthropic API key deployed**: `sk-ant-usr-1YNNz6L...` — old key had insufficient credits.
+- **All pollers confirmed working**: WF-DO ✅ (1 email processed), WF1 ✅, ETA Updates ✅.
+
+**Key decisions (session 20):**
+- **arltransops.com (not subdomain)** — Greg confirmed domain is for the app, not company website.
+- **Desktop OAuth client → Web client** — Desktop client type doesn't support redirect URIs. Web client required for `https://arltransops.com` callback.
+- **n8n removed** — no longer used on this VPS. Traefik + n8n Docker containers permanently stopped.
+- **Write .env.local via SFTP** — `sed -i` and `echo` over SSH corrupt the file. Always use `sftp.createWriteStream()` from Node ssh2 to write VPS env files.
+
+**Google Cloud OAuth (current state — DONE):**
+- Project: `arl-trans`
+- OAuth consent screen: Published (not Testing)
+- Web client name: `Web client 1`
+- Client ID: `457752279754-ms84pkgq10usp5dqn3opeho79jeh9igs.apps.googleusercontent.com`
+- Redirect URIs: `https://arltransops.com/api/auth/gmail/callback`, `http://localhost:3002/api/auth/gmail/callback`
+- Gmail account: `test-app@clarkeysai.com`
+
 **Other pending (lower priority):**
-- Nginx + SSL on VPS once team confirms stable
 - ops@arl-trans.com shared Gmail inbox when IT confirms
 - Truckman load number integration (Gary's ask from Nov 26 meeting)
 - WF2/WF3 when PortPro API access arrives
+- Share `https://arltransops.com` with Gary and Lorene for dashboard testing
+
+**What was done (session 21 — 2026-12-04, presentation prep + dashboard polish):**
+- **Dashboard full UI/UX overhaul** for Gary/Lorene presentation (old-school users, minimal/clear):
+  - `components/WeeklyArrivalsTable.tsx` NEW — collapsible client component. Each day group is collapsed by default, click to expand. Shows "Today — Thursday, Dec 4" / "Tomorrow" labels. "Expand all / Collapse all" button.
+  - `app/page.tsx` rewritten — 3 stat cards (Active Containers, Arriving Today, Past Due/Due Today), color-coded red/green/blue. Removed "Actions Needed" card and entire Action Needed banners section. Header shows today's date. Wider layout (max-w-6xl).
+  - `components/LFDDonutChart.tsx` updated — each bucket row (Past Due, Today or Tomorrow, 3-5 Days, 6+ Days) is now **clickable**. Clicking expands inline to show all containers in that bucket with scrollable list (max-h-72). Removed separate "Needs immediate attention" section. Removed 8-container cap.
+  - All changes built and deployed via `upload-build.mjs`.
+- **Google Sheets audited live**: pulled VPS token locally, read both sheets via API.
+  - Load Board: 10 tabs — Exton/PA (1924 rows), STOCKTON (1339), VACAVILLE (1289), OAKLAND (1290), Ontario Amer (1317), NEW NY/NJ LANES (409), CARSON (136), New Ontario (1020), LOLO COMPLETE (501), MARK GARY (1000 — manually managed).
+  - MCL: 14 tabs — "Original" is main (6890 rows). Cols 25-26 have Spanish headers ("Última ejecución") = Google Apps Script automation Greg's team runs. Never touch those columns.
+  - Column layout confirmed A–AD for Load Board tabs.
+- **Gary's Nov 28 Excel files analysed** (`materials/gary excel nov 28/`):
+  - EXTON file: 150 containers. Column order **identical** to Load Board (A=Free Days, B=Carrier, C=Vessel, D=Size, E=Container#, F=BL, J=ETA, L=Terminal, O=LFD, Y=gate fee, AC=FW-BL). Gary uses this as his daily working copy.
+  - STOCKTON file: 326 containers, simpler 9-column format (his raw cross-check extract, not full Load Board layout).
+  - **FW-BL confirmed** (Greg's email transcript said "SW-BL" — Gary's actual file says "FW-BL". App is correct.)
+  - ETAs in Gary's file are Excel serial numbers (e.g. 46355 = Nov 30, 2026) — normal for files exported from Google Sheets.
+- **Water reports presentation walkthrough prepared** — demo flow, likely questions, what to have ready.
+- **Upsert logic confirmed**: no duplicates. `readColumnIndex` reads col E (Load Board) or col B (MCL) into a map, updates existing rows, appends only new ones. Race condition protected by `lib/resync-lock.ts` (409 if same batch syncing concurrently).
+- **Test8 batch**: user decided to Reject it — it's a test entry from Oct 27, stale data, labeled "Test8" which looks unprofessional.
+
+**Key gap identified (session 21) — not yet coded:**
+- **Blue highlight on ETA-changed rows**: Greg's email says "Blue = ETA changed OR new container. On next update, blue comes off unchanged rows." Currently app only highlights NEW rows blue. Updated rows (ETA change) are silently updated with no color change. Gary won't see which containers had their ETA revised.
+- **Fix plan**: in `upsertWF1ContainersToLoadBoard`, when a container's ETA in the new batch differs from what's in the sheet → highlight that row blue too.
+
+**Standard deploy:**
+```bash
+cd dashboard && npm run build && node upload-build.mjs
+```
+
+**Token sync (if local token expires):**
+```js
+// Pull VPS token to local
+cd dashboard && node -e "const {Client}=require('ssh2');const fs=require('fs');const c=new Client();c.on('ready',()=>c.sftp((e,sftp)=>sftp.readFile('/opt/arl-trans/dashboard/data/google-tokens.json','utf8',(e2,d)=>{fs.writeFileSync('data/google-tokens.json',d);console.log('done');c.end()}))).connect({host:'72.62.199.171',port:22,username:'root',password:'Bugoykini.72893'})"
+```
+
+**What was done (session 22 — 2026-12-04, comparison audit + blue ETA fix):**
+- **Blue highlight on ETA-changed rows implemented** (`dashboard/lib/sheets.ts`):
+  - Added `readColumnByRow()` — reads col J (ETA) keyed by 1-based row number, runs in parallel with col E read via `Promise.all`
+  - Added `highlightSpecificRowsBlue()` — highlights non-contiguous rows in one `batchUpdate` call
+  - In `upsertWF1ContainersToLoadBoard`: compares `container.eta` against sheet ETA per row; ETA-changed rows queued in `etaChangedRows[]` and highlighted blue after data batchUpdate
+  - Deployed as commit `4a4989c`
+- **compare-gary.mjs ran** — full comparison against Nov 28 Gary Excel files:
+  - Exton: 98 matched with diffs, 52 missing, 1825 extra in app
+  - Stockton: 153 matched with diffs, 106 missing, 1180 extra in app
+  - **100% carrier blank, 100% vessel blank** for all matched rows in BOTH tabs
+  - **ETA corruption in Stockton**: many rows show `+046351-12-31` format instead of real dates
+- **Root cause investigation** (SSH into VPS, DB queries):
+  - VPS DB has CORRECT data: `SSL:"Evergreen"`, `vessel:"COSCO ENGLAND"`, `ETA:"2026-11-26"` for containers like EGHU8436992
+  - Google Sheet has wrong data: blank carrier, blank vessel, `+046351-12-31` ETA
+  - **No "undefined" strings in DB** — fix-undefined-fields script confirmed 0 issues
+  - **No ACR/Team3 container overlap** — 0 containers in common, Team3 not overwriting ACR
+  - **freeDays=10 in Sheet for EGHU8436992** but DB has 14 — indicates row in Sheet was last written by something with freeDays=10
+  - **Best theory**: STOCKTON tab has DUPLICATE rows for some containers — the comparison (and upsert `readColumnIndex`) hits the first occurrence (manual/old row with blank carrier), not the app-written row. This would explain all three anomalies: blank carrier, blank vessel, corrupted ETA, wrong free days.
+
+**Key decisions (session 22):**
+- **Don't approve pending batches yet** — need to verify/fix sheet state first
+- **Prioritize deduplication check** — verify if containers appear multiple times in STOCKTON/Exton tabs
+
+**VPS batch list (as of 2026-12-04):**
+- Oct 24 excel approved (360 containers)
+- Oct 26 excel pending_review (356 — Test8, reject this)
+- Nov 24-30 excel approved (503-538 each)
+- Dec 1 excel approved (532)
+- Nov 30 team3 approved (50 Exton + 96 Stockton)
+- Dec 1 team3 approved (46 Exton)
+- Dec 2 team3 pending_review: Exton 12/2 (57), Exton 12/2 fwd (57), Stockton 12/2 (108), Stockton 12/2 fwd (108)
+- Dec 3 team3 pending_review: Exton 12/3 (56), Stockton 12/3 (107)
+
+**What was done (session 23 — 2026-12-04, blank carrier/vessel fix + approve crash fixes):**
+- **Root cause found**: Team3 batches (no carrier/vessel data) were syncing AFTER ACR batches and writing blank values to carrier/vessel columns, overwriting ACR's good data. The upsert wrote the full A:L range including blanks.
+- **Fix deployed** (commit `5f90b29`, `dashboard/lib/sheets.ts`): Changed `upsertWF1ContainersToLoadBoard` update path to skip blank values per cell — only write non-empty values. Team3 never blanks out ACR's carrier/vessel again.
+- **5 STOCKTON duplicate rows confirmed** (WHSU5740428, WHSU5206562, WHSU5637554, WHSU5976898, WHSU6506780). Exton/PA has 0 duplicates. Minor issue, not root cause.
+- **8 ACR batches resynced** via `scripts/resync-all-approved.mjs` with 12s/20s delays between tabs/batches (quota limit hit on first attempt without delays). All succeeded.
+- **compare-gary.mjs results after fix**: Exton 0 missing, carrier now populated (18% mismatch = Kuehne&Nagel vs Hapag Lloyd pre-existing source data issue), vessel 1% mismatch; Stockton 0 missing, 0 carrier mismatch, vessel 2% mismatch. All remaining diffs are expected.
+- **Sheets are now clean and accurate** — the copy sheets used for testing have correct carrier/vessel data.
+- **Approve crash investigated** — UI was showing "This page couldn't load" on every approve. Multiple fixes attempted:
+  - Nginx `proxy_read_timeout` increased from 90s → 300s (`/etc/nginx/sites-available/arltransops`)
+  - Approve route made non-blocking (commit `bf98795`): marks batch approved in DB immediately, Sheets write happens in background Promise. Responds in <1s.
+  - try/catch added to WF1BatchList approve fetch (commit `bf98795`)
+  - `router.refresh()` replaced with `window.location.reload()` (commit `127e274`)
+  - **Still crashing** — suspect the app is restarting (PM2 shows 13 restarts) due to unhandled error or VPS temporarily overloaded during background Sheets write
+- **Dec 12/2 batches all approved** (both originals + forwards). Still pending: Stockton 12/3, Exton 12/3.
+- **Performance issue noted**: delay when navigating site / clicking sidebar panels — not yet investigated.
+
+**Current batch status (as of session 23 end):**
+- Oct 26 excel: **pending_review** (Test8 — reject this)
+- All other excel batches: approved
+- Dec 12/2 team3 (4 batches): approved
+- Dec 12/3 team3: Stockton 12/3 (107), Exton 12/3 (56) — **still pending_review**
+
+**Next session — what to investigate:**
+1. **Why "This page couldn't load" on approve** — check if PM2 restart count increases when approve is clicked; add `.catch()` to background Promise in approve route; check for unhandled rejections in poller that could be crashing the process
+2. **Why site navigation is slow** — check if background Sheets writes or Gmail poller are consuming resources; check VPS memory/CPU during normal use
+3. After fixing crash: **approve Stockton 12/3 and Exton 12/3**
+4. **Reject Test8 batch** (Oct 26, `bfdcd859`)
+5. STOCKTON has 5 duplicate rows — minor cleanup when convenient
+
+**SSH run script on VPS pattern:**
+```js
+// Upload script to VPS then run it
+const {Client} = require('ssh2');
+const fs = require('fs');
+const c = new Client();
+c.on('ready', () => {
+  c.sftp((err, sftp) => {
+    const content = fs.readFileSync('scripts/your-script.mjs');
+    const ws = sftp.createWriteStream('/opt/arl-trans/dashboard/scripts/your-script.mjs');
+    ws.on('close', () => {
+      c.exec('cd /opt/arl-trans/dashboard && node --input-type=module < scripts/your-script.mjs', (e, s) => {
+        s.on('data', d => process.stdout.write(d));
+        s.stderr.on('data', d => process.stderr.write(d));
+        s.on('close', () => c.end());
+      });
+    });
+    ws.end(content);
+  });
+}).connect({host:'72.62.199.171',port:22,username:'root',password:'Bugoykini.72893'});
+```

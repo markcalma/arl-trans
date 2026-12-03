@@ -48,15 +48,20 @@ export function WF1BatchList({ initialBatches }: { initialBatches: WF1Batch[] })
     setActionError(null)
     setLastResult(null)
     startTransition(async () => {
-      const res = await fetch(`/api/wf1-approve/${id}`, { method: 'POST' })
-      const data = await res.json()
-      if (!res.ok) {
-        setActionError(data.error ?? 'Approve failed')
-      } else {
-        setLastResult(data)
-        if (data.errors?.length) {
-          setActionError(`${data.errors.length} error(s) during write — some containers may have been skipped`)
+      try {
+        const res = await fetch(`/api/wf1-approve/${id}`, { method: 'POST' })
+        const data = await res.json()
+        if (!res.ok) {
+          setActionError(data.error ?? 'Approve failed')
+        } else {
+          setLastResult(data)
+          if (data.errors?.length) {
+            setActionError(`${data.errors.length} error(s) during write — some containers may have been skipped`)
+          }
         }
+      } catch {
+        // Connection dropped — approve likely completed on server. Reload to confirm.
+        setActionError('Connection timed out — reload to check if the approve completed.')
       }
       refresh()
     })

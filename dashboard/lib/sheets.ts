@@ -398,6 +398,46 @@ async function readColumnIndex(
   return map
 }
 
+// Read a single column and return a map of 1-based row number → cell value.
+async function readColumnByRow(
+  sheets: ReturnType<typeof google.sheets>,
+  spreadsheetId: string,
+  tab: string,
+  col: string,
+): Promise<Map<number, string>> {
+  const map = new Map<number, string>()
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `'${tab}'!${col}:${col}`,
+    })
+    const values = res.data.values ?? []
+    for (let i = 0; i < values.length; i++) {
+      const v = String(values[i]?.[0] ?? '').trim()
+      if (v) map.set(i + 1, v)
+    }
+  } catch { /* treat as empty */ }
+  return map
+}
+
+// Highlight a set of non-contiguous rows blue in one batchUpdate call.
+async function highlightSpecificRowsBlue(
+  sheets: ReturnType<typeof google.sheets>,
+  spreadsheetId: string,
+  sheetId: number,
+  rowNumbers: number[], // 1-based
+): Promise<void> {
+  if (rowNumbers.length === 0) return
+  const requests = rowNumbers.map((rowNum) => ({
+    repeatCell: {
+      range: { sheetId, startRowIndex: rowNum - 1, endRowIndex: rowNum },
+      cell: { userEnteredFormat: { backgroundColor: { red: 0.565, green: 0.737, blue: 0.953 } } },
+      fields: 'userEnteredFormat.backgroundColor',
+    },
+  }))
+  await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } })
+}
+
 // ---------------------------------------------------------------------------
 // WF1 — Upsert containers to Load Board
 // Batches all updates into one batchUpdate call per tab, all appends into
@@ -430,10 +470,14 @@ export async function upsertWF1ContainersToLoadBoard(
   }
 
   for (const [tab, tabContainers] of byTab) {
-    const existingMap = await readColumnIndex(sheets, spreadsheetId, tab, 'E')
+    const [existingMap, existingEtaMap] = await Promise.all([
+      readColumnIndex(sheets, spreadsheetId, tab, 'E'),
+      readColumnByRow(sheets, spreadsheetId, tab, 'J'),
+    ])
 
     const updateData: { range: string; values: string[][] }[] = []
     const newRows: string[][] = []
+    const etaChangedRows: number[] = []
     let tabWritten = 0, tabUpdated = 0
 
     for (const container of tabContainers) {
@@ -448,6 +492,11 @@ export async function upsertWF1ContainersToLoadBoard(
           { range: `'${tab}'!Y${existingRowNum}`, values: [[row[24]]] },
           { range: `'${tab}'!AC${existingRowNum}`, values: [[row[28]]] },
         )
+        // Track rows where ETA changed so we can highlight them blue
+        const prevEta = existingEtaMap.get(existingRowNum) ?? ''
+        if (container.eta && container.eta !== prevEta) {
+          etaChangedRows.push(existingRowNum)
+        }
         tabUpdated++
       } else {
         newRows.push(row)
@@ -464,6 +513,10 @@ export async function upsertWF1ContainersToLoadBoard(
           })
         }
       }
+      const sheetGid = gids.get(tab)
+      if (etaChangedRows.length > 0 && sheetGid != null) {
+        try { await highlightSpecificRowsBlue(sheets, spreadsheetId, sheetGid, etaChangedRows) } catch { /* non-fatal */ }
+      }
       if (newRows.length > 0) {
         const appendRes = await sheets.spreadsheets.values.append({
           spreadsheetId,
@@ -472,7 +525,6 @@ export async function upsertWF1ContainersToLoadBoard(
           requestBody: { values: newRows },
         })
         const updatedRange = appendRes.data.updates?.updatedRange
-        const sheetGid = gids.get(tab)
         if (updatedRange && sheetGid != null) {
           const rowRange = parseAppendedRows(updatedRange)
           if (rowRange) {
@@ -487,7 +539,7 @@ export async function upsertWF1ContainersToLoadBoard(
     tabs[tab] = { written: tabWritten, updated: tabUpdated }
     written += tabWritten
     updated += tabUpdated
-    console.log(`[sheets/wf1] Load Board "${tab}": ${tabWritten} added, ${tabUpdated} updated`)
+    console.log(`[sheets/wf1] Load Board "${tab}": ${tabWritten} added, ${tabUpdated} updated, ${etaChangedRows.length} ETA changes highlighted`)
   }
 
   return { written, updated, errors, tabs }

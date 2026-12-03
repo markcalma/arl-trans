@@ -484,14 +484,27 @@ export async function upsertWF1ContainersToLoadBoard(
       const row = buildLoadBoardRow(container)
       const existingRowNum = existingMap.get(container.containerNumber)
       if (existingRowNum) {
-        // Update A:L (WF1 columns), plus O (LFD), Y (gate fee), AC (Ocean BOL #).
+        // Update existing row cell-by-cell, skipping blank values so a source
+        // that lacks carrier/vessel (team3) doesn't overwrite data another source wrote.
         // M/N left untouched — ops fills MSC Chassis and EXAM/COMMENTS there.
-        updateData.push(
-          { range: `'${tab}'!A${existingRowNum}:L${existingRowNum}`, values: [row.slice(0, 12)] },
-          { range: `'${tab}'!O${existingRowNum}`, values: [[row[14]]] },
-          { range: `'${tab}'!Y${existingRowNum}`, values: [[row[24]]] },
-          { range: `'${tab}'!AC${existingRowNum}`, values: [[row[28]]] },
-        )
+        const r = existingRowNum
+        const push = (col: string, val: string) => {
+          if (val !== '') updateData.push({ range: `'${tab}'!${col}${r}`, values: [[val]] })
+        }
+        push('A', row[0])   // freeDays
+        push('B', row[1])   // carrier (sslLine) — skip blank (team3 has no carrier)
+        push('C', row[2])   // vessel — skip blank (team3 has no vessel)
+        push('D', row[3])   // size
+        updateData.push({ range: `'${tab}'!E${r}`, values: [[row[4]]] }) // container# always
+        push('F', row[5])   // BL
+        push('H', row[7])   // PO
+        push('J', row[9])   // ETA
+        push('K', row[10])  // destination
+        push('L', row[11])  // terminal
+        push('O', row[14])  // LFD
+        push('Y', row[24])  // gate fee — skip blank (team3 has no gate fee)
+        push('AC', row[28]) // FW-BL — skip blank (team3 has no FW-BL)
+
         // Track rows where ETA changed so we can highlight them blue
         const prevEta = existingEtaMap.get(existingRowNum) ?? ''
         if (container.eta && container.eta !== prevEta) {

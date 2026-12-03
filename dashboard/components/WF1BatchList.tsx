@@ -42,7 +42,7 @@ export function WF1BatchList({ initialBatches }: { initialBatches: WF1Batch[] })
   const [lastResult, setLastResult] = useState<ApproveResult | null>(null)
   const [confirmReject, setConfirmReject] = useState<string | null>(null)
 
-  function refresh() { router.refresh() }
+  function refresh() { window.location.reload() }
 
   function approve(id: string) {
     setActionError(null)

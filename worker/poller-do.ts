@@ -114,8 +114,19 @@ export async function runDoPoll(force = false): Promise<{ ingested: number; erro
           continue
         }
 
-        for (let i = 0; i < parsedList.length; i++) {
-          const parsed = parsedList[i]
+        // Expand entries where Claude concatenated multiple container numbers (e.g. "CONT1,CONT2")
+        const expandedList: typeof parsedList = []
+        for (const p of parsedList) {
+          const parts = normalizeContainer(p.containerNumber).split(',').filter(Boolean)
+          if (parts.length <= 1) {
+            expandedList.push(p)
+          } else {
+            for (const part of parts) expandedList.push({ ...p, containerNumber: part })
+          }
+        }
+
+        for (let i = 0; i < expandedList.length; i++) {
+          const parsed = expandedList[i]
           const id = randomUUID()
           const pdfPath = path.join(PDF_DIR, `${id}.pdf`)
           fs.writeFileSync(pdfPath, pdfAttachment.data)
@@ -150,8 +161,8 @@ export async function runDoPoll(force = false): Promise<{ ingested: number; erro
           ingested++
         }
 
-        if (parsedList.length > 1) {
-          console.log(`[poller] Created ${parsedList.length} DO records from merged PDF in "${msg.subject}"`)
+        if (expandedList.length > 1) {
+          console.log(`[poller] Created ${expandedList.length} DO records from merged PDF in "${msg.subject}"`)
         }
       }
     }

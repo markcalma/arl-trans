@@ -56,6 +56,7 @@ export function WF1BatchList({ initialBatches }: { initialBatches: WF1Batch[] })
 
   // Phase 2: async approve sync polling
   const [syncingId, setSyncingId] = useState<string | null>(null)
+  const [lastSyncedId, setLastSyncedId] = useState<string | null>(null)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   const pollCancelRef = useRef(false)
 
@@ -109,6 +110,7 @@ export function WF1BatchList({ initialBatches }: { initialBatches: WF1Batch[] })
         } else {
           // Start polling for sync status
           setSyncingId(id)
+          setLastSyncedId(id)
         }
       } catch {
         setActionError('Request failed — check network and try again.')
@@ -161,11 +163,11 @@ export function WF1BatchList({ initialBatches }: { initialBatches: WF1Batch[] })
 
   const filtered = initialBatches.filter((b) => filter === 'all' || b.status === filter)
 
-  // Determine which batch is showing the failed sync state
   const failedSyncBatchId =
+    lastSyncedId &&
     syncStatus &&
     (syncStatus.loadBoard?.status === 'failed' || syncStatus.masterList?.status === 'failed')
-      ? initialBatches.find((b) => b.status === 'approved')?.id
+      ? lastSyncedId
       : null
 
   return (

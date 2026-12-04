@@ -779,6 +779,20 @@ c.on('ready', () => {
 3. After confirming arl-worker is stable (2 min, no PM2 restarts): start Sessions D and E
 4. Approve the 2 pending Dec Team3 batches + reject Test8 from the Water Reports page
 
+**What was done (session 26 — 2026-12-04, end-to-end audit + bug fixes):**
+
+**Audit findings:**
+- VPS stable: arl-dashboard (18 restarts, online), arl-worker (95 restarts, stable 20m+ uptime), arl-redact (7 restarts). CPU 8–13% idle.
+- Phase 2 approve route confirmed deployed (compiled code uses `enqueueSheetWrite` as minified `e.BB`). `sheets_queue` table empty — no new batches approved since Phase 2 deploy, expected.
+- 16 DOs in DB have comma-separated container numbers (e.g. `WHSU5230321,WHSU5611441`). Root cause: Claude returns both containers in one field for multi-container PDFs; `normalizeContainer` strips spaces but preserves comma. These 16 need manual review by Lorene.
+- 50 emails per poll hitting maxResults cap every cycle — inbox has accumulated many unread non-DO emails. Not a code bug — `isGmailSkipped` prevents re-classifying them, new emails appear at position 1 (newest-first).
+
+**Bugs fixed (commit `2e9d9f4`):**
+1. **Multi-container DO expansion** (`worker/poller-do.ts`, `dashboard/lib/poller.ts`): After `parseAllDOsFromPdf`, if any entry has comma-separated `containerNumber`, it's expanded into separate entries — one DO per container. Fix applies to all new incoming DOs going forward.
+2. **WF1BatchList retry button** (`dashboard/components/WF1BatchList.tsx`): Added `lastSyncedId` state so "Retry" after failed sync targets the batch that just failed, not the first approved batch.
+
+**Deployed:** `upload-build.mjs` (dashboard build) + SFTP upload of `worker/poller-do.ts` + `dashboard/lib/poller.ts` to VPS, worker restarted.
+
 **What was done (session 25 — 2026-12-04, full rebuild deploy + end-to-end audit):**
 
 **Parallel sessions completed all phases:**

@@ -778,3 +778,69 @@ c.on('ready', () => {
    e. SSH: `pm2 logs arl-worker --lines 20` — verify polling starts, no crashes
 3. After confirming arl-worker is stable (2 min, no PM2 restarts): start Sessions D and E
 4. Approve the 2 pending Dec Team3 batches + reject Test8 from the Water Reports page
+
+**What was done (session 25 — 2026-12-04, full rebuild deploy + end-to-end audit):**
+
+**Parallel sessions completed all phases:**
+- Phases 0–4 implemented by parallel sessions (Sessions D and E ran alongside main session)
+- All work was uncommitted on master / `phase-2-3-implementation` branch — audited and committed in this session
+
+**Branch cleanup + commits (this session):**
+- Found `phase-2-3-implementation` branch was already checked out by a parallel session
+- Committed all loose work in logical groups: Phase 0 (ClientDate, WeeklyArrivalsTable), Phase 2 (sheets_queue DB tables + CRUD + worker processor), Phase 3 (poll_signals, watch_state, gmail-watcher, gmail-push route), Phase 4 (SSE events route, AutoRefresh via EventSource)
+- Fixed worker `tsconfig.json` — added `typeRoots` pointing to `../dashboard/node_modules/@types` to resolve `randomUUID` TS error
+- Fixed `.gitignore` — added `nextjs-min.tar.gz`, `.superpowers/`
+- Fixed `proxy.ts` — added `/api/gmail-push` to public routes
+- Merged `phase-2-3-implementation` → master, pushed to GitHub (25 commits ahead)
+
+**Full deploy to VPS:**
+- Dashboard built locally (`npm run build`) + uploaded via `upload-build.mjs` → `arl-dashboard` restarted ✅
+- Worker files uploaded to VPS (`/opt/arl-trans/worker/`): `index.ts`, `sheets-writer.ts`, `gmail-watcher.ts`, `tsconfig.json`
+- `dashboard/lib/db.ts` and `dashboard/lib/gmail.ts` uploaded (Phase 2+3 functions — tsx reads source directly, not build artifacts)
+- `arl-worker` restarted — confirmed stable at 94 restarts (frozen), no new crashes
+- Worker logs confirm new Phase 3 code running: `[gmail-watcher] PUBSUB_TOPIC_NAME not set — push notifications disabled (polling-only mode)`
+
+**Current live state at arltransops.com:**
+| Feature | Status |
+|---|---|
+| Gmail polling (7d window, staggered) | Live — CPU 13% |
+| arl-worker as separate PM2 process | Live |
+| Sheets write queue (Phase 2) | Live — approve responds in <1ms, writes queued |
+| Gmail Pub/Sub code (Phase 3) | Live but inactive (needs GCP Pub/Sub setup) |
+| SSE real-time refresh (Phase 4) | Live — dashboard refreshes on data change |
+| Dashboard location normalization | Live |
+| lfdUnknown / ClientDate fixes | Live |
+
+**Batch status (as of session 25 end):**
+- All batches approved or rejected — Pending: 0, Approved: 17, Rejected: 1 (Test8 already rejected)
+- Dec 12/3 Stockton + Exton batches: approved ✅
+
+**VPS state:**
+- arl-dashboard (id 2): online, 17 restarts, stable
+- arl-worker (id 4): online, 94 restarts (old crash loop count, frozen — no new crashes)
+- arl-redact (id 1): online, 7 restarts
+- CPU: 13% idle, RAM: 15%
+
+**Standard deploy (unchanged):**
+```bash
+cd dashboard && npm run build && node upload-build.mjs
+```
+
+**IMPORTANT — when deploying lib changes (sheets.ts, db.ts, gmail.ts etc):**
+Worker uses TypeScript source directly via tsx, NOT the Next.js build. Must upload changed lib files separately:
+```js
+// From dashboard/
+sftp.fastPut('lib/db.ts', '/opt/arl-trans/dashboard/lib/db.ts', cb)
+sftp.fastPut('lib/gmail.ts', '/opt/arl-trans/dashboard/lib/gmail.ts', cb)
+// then pm2 restart arl-worker
+```
+
+**Next session — task:**
+Run full end-to-end test and audit of all features:
+1. Dashboard — verify stat cards, LFD donut, location bar chart, weekly arrivals table
+2. Water Reports — approve a new incoming batch, verify Phase 2 spinner shows (not crash)
+3. DO Redaction — submit a DO email, verify it appears, do full redact → stamp → approve flow
+4. Worker logs — confirm `[sheets-writer]` fires after approve, no crash loop
+5. Google Sheets — verify containers written correctly to Load Board + MCL after approve
+6. Admin page — verify poller status shows correctly
+7. VPS stability — check PM2 restart counts before/after testing

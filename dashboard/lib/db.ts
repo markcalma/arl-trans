@@ -439,6 +439,17 @@ export function getDashboardData(): DashboardData {
   }
 }
 
+export function getDataFingerprint(): string {
+  const db = getDb()
+  const wf1 = db.prepare(
+    "SELECT COUNT(*) as cnt, COALESCE(MAX(received_at), '') as latest, SUM(CASE WHEN status='pending_review' THEN 1 ELSE 0 END) as pending FROM water_report_batches"
+  ).get() as { cnt: number; latest: string; pending: number }
+  const dos = db.prepare(
+    "SELECT COUNT(*) as cnt, SUM(CASE WHEN status IN ('pending_redaction','redacted') THEN 1 ELSE 0 END) as active FROM delivery_orders"
+  ).get() as { cnt: number; active: number }
+  return `${wf1.cnt}:${wf1.latest}:${wf1.pending}:${dos.cnt}:${dos.active}`
+}
+
 export function insertETAUpdate(record: {
   id: string
   gmailId: string

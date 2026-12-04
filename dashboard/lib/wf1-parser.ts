@@ -1,6 +1,20 @@
 import * as XLSX from 'xlsx'
 import { WF1Container } from './types'
 
+// Normalize raw destination strings to canonical values used across the app.
+export function normalizeDestination(loc: string): string {
+  const u = loc.toUpperCase()
+  if (u.includes('STOCKTON')) return 'Stockton'
+  if (u.includes('EXTON') || u.includes('PENNSYLVANIA') || /\bPA\b/.test(u)) return 'Exton / PA'
+  if (u.includes('VACAVILLE')) return 'Vacaville'
+  if (u.includes('CARSON')) return 'Carson'
+  if (u.includes('OAKLAND')) return 'Oakland'
+  if (u.includes('CALIFORNIA INNOV') || u.includes('CA INNOV')) return 'Ontario (CA Innovations)'
+  if (u.includes('ONTARIO') || u.includes('FONTANA') || u.includes('CHINO') || u.includes('RANCHO CUCAMONGA')) return 'Ontario'
+  if (u.includes('NEW YORK') || u.includes('NEW JERSEY') || /\bNY\b/.test(u) || /\bNJ\b/.test(u) || u.includes('NEWARK') || u.includes('ELIZABETH')) return 'NY / NJ'
+  return loc || 'Unknown'
+}
+
 // Convert an Excel date serial number to ISO date string (YYYY-MM-DD).
 // Excel epoch is 1900-01-01 (with the infamous leap year bug adding 1 day).
 function excelSerialToISO(serial: unknown): string {
@@ -116,7 +130,7 @@ function parseAmercareXlsx(rows: unknown[][]): WF1Container[] {
     const days = freeDaysNum(row[2])
     containers.push({
       containerNumber,
-      destination: str(row[0]),          // Col A
+      destination: normalizeDestination(str(row[0])),  // Col A
       eta,                               // Col B
       freeDays: days,                    // Col C
       po: str(row[4]),                   // Col E
@@ -147,7 +161,7 @@ function parseAcrXlsm(rows: unknown[][]): WF1Container[] {
     const days = freeDaysNum(row[3])
     containers.push({
       containerNumber,
-      destination: str(row[0]),          // Col A
+      destination: normalizeDestination(str(row[0])),  // Col A
       eta,                               // Col B: Revised Carrier FND ETA
       freeDays: days,                    // Col D: Number of Days Free Detention
       sealNumber: str(row[7]),           // Col H
@@ -221,7 +235,7 @@ export function parseTeamThreeSchedule(body: string, subject: string): WF1Contai
     const eta = normalizeDate(etaPort)
     if (!eta) continue
 
-    containers.push({ containerNumber: containerNum, destination, eta, freeDays: 10, sslLine: ssl, terminal, size: '', bl: '', po, sealNumber, vessel: '', fwBl: '', lfd: computeLFD(eta, 10), gateFee: '' })
+    containers.push({ containerNumber: containerNum, destination: normalizeDestination(destination), eta, freeDays: 10, sslLine: ssl, terminal, size: '', bl: '', po, sealNumber, vessel: '', fwBl: '', lfd: computeLFD(eta, 10), gateFee: '' })
   }
 
   return containers
@@ -268,7 +282,7 @@ export function parseWaterReportText(emailBody: string): WF1Container[] {
     const eta = normalizeDate(parts[containerIdx - 1] ?? '')
     containers.push({
       containerNumber,
-      destination: 'Stockton, CA',   // work order format is always Stockton
+      destination: 'Stockton',        // work order format is always Stockton
       eta,
       freeDays: null,
       sslLine: parts[containerIdx + 4] ?? '',

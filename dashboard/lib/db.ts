@@ -91,6 +91,38 @@ function migrate(db: Database.Database): void {
       PRIMARY KEY (gmail_id, workflow)
     );
   `)
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sheets_queue (
+      id            TEXT PRIMARY KEY,
+      batch_id      TEXT NOT NULL,
+      sheet         TEXT NOT NULL,
+      status        TEXT NOT NULL DEFAULT 'pending',
+      retries       INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT,
+      error         TEXT,
+      result        TEXT,
+      created_at    TEXT NOT NULL,
+      updated_at    TEXT NOT NULL
+    );
+  `)
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS poll_signals (
+      id         TEXT PRIMARY KEY,
+      poller     TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      processed  INTEGER NOT NULL DEFAULT 0
+    );
+  `)
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS watch_state (
+      service    TEXT PRIMARY KEY,
+      expires_at TEXT NOT NULL,
+      history_id TEXT
+    );
+  `)
 }
 
 function rowToOrder(row: Record<string, unknown>): WFDOOrder {
@@ -454,6 +486,180 @@ export function getDataFingerprint(): string {
     "SELECT COUNT(*) as cnt, SUM(CASE WHEN status IN ('pending_redaction','redacted') THEN 1 ELSE 0 END) as active FROM delivery_orders"
   ).get() as { cnt: number; active: number }
   return `${wf1.cnt}:${wf1.latest}:${wf1.pending}:${dos.cnt}:${dos.active}`
+}
+
+// ---------------------------------------------------------------------------
+// Sheets Write Queue (Phase 2)
+// ---------------------------------------------------------------------------
+
+export type SheetTarget = 'load_board' | 'master_list'
+export type QueueStatus = 'pending' | 'writing' | 'done' | 'failed'
+
+export interface SheetsQueueEntry {
+  id: string
+  batchId: string
+  sheet: SheetTarget
+  status: QueueStatus
+  retries: number
+  nextRetryAt?: string
+  error?: string
+  result?: string
+  createdAt: string
+  updatedAt: string
+}
+
+function rowToQueueEntry(row: Record<string, unknown>): SheetsQueueEntry {
+  return {
+    id: row.id as string,
+    batchId: row.batch_id as string,
+    sheet: row.sheet as SheetTarget,
+    status: row.status as QueueStatus,
+    retries: row.retries as number,
+    nextRetryAt: (row.next_retry_at as string) ?? undefined,
+    error: (row.error as string) ?? undefined,
+    result: (row.result as string) ?? undefined,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+  }
+}
+
+export function enqueueSheetWrite(batchId: string, sheet: SheetTarget): string {
+  const db = getDb()
+  const id = require('crypto').randomUUID() as string
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO sheets_queue (id, batch_id, sheet, status, retries, created_at, updated_at)
+    VALUES (@id, @batchId, @sheet, 'pending', 0, @now, @now)
+  `).run({ id, batchId, sheet, now })
+  return id
+}
+
+export function getSheetsSyncStatus(batchId: string): {
+  loadBoard: SheetsQueueEntry | null
+  masterList: SheetsQueueEntry | null
+} {
+  const db = getDb()
+  const rows = db.prepare(
+    'SELECT * FROM sheets_queue WHERE batch_id = ? ORDER BY created_at ASC'
+  ).all(batchId) as Record<string, unknown>[]
+  const entries = rows.map(rowToQueueEntry)
+  return {
+    loadBoard: entries.find((e) => e.sheet === 'load_board') ?? null,
+    masterList: entries.find((e) => e.sheet === 'master_list') ?? null,
+  }
+}
+
+export function claimNextSheetQueueEntry(): SheetsQueueEntry | null {
+  const db = getDb()
+  const now = new Date().toISOString()
+  const row = db.prepare(`
+    SELECT * FROM sheets_queue
+    WHERE status = 'pending'
+      AND (next_retry_at IS NULL OR next_retry_at <= ?)
+    ORDER BY created_at ASC
+    LIMIT 1
+  `).get(now) as Record<string, unknown> | undefined
+  if (!row) return null
+  db.prepare(`
+    UPDATE sheets_queue SET status = 'writing', updated_at = ? WHERE id = ?
+  `).run(now, row.id as string)
+  return rowToQueueEntry({ ...row, status: 'writing' })
+}
+
+export function markSheetQueueDone(id: string, result: string): void {
+  const db = getDb()
+  db.prepare(`
+    UPDATE sheets_queue SET status = 'done', result = @result, error = NULL, updated_at = @now WHERE id = @id
+  `).run({ id, result, now: new Date().toISOString() })
+}
+
+export function markSheetQueueFailed(id: string, error: string, currentRetries: number): void {
+  const db = getDb()
+  const MAX_RETRIES = 5
+  const retries = currentRetries + 1
+  const now = new Date().toISOString()
+  if (retries >= MAX_RETRIES) {
+    db.prepare(`
+      UPDATE sheets_queue SET status = 'failed', retries = @retries, error = @error, updated_at = @now WHERE id = @id
+    `).run({ id, retries, error, now })
+  } else {
+    const backoffSeconds = Math.min(30 * Math.pow(2, retries - 1), 300)
+    const nextRetryDate = new Date(Date.now() + backoffSeconds * 1000)
+    db.prepare(`
+      UPDATE sheets_queue
+      SET status = 'pending', retries = @retries, error = @error, next_retry_at = @nextRetry, updated_at = @now
+      WHERE id = @id
+    `).run({ id, retries, error, nextRetry: nextRetryDate.toISOString(), now })
+  }
+}
+
+export function requeueFailedSheetWrites(batchId: string): void {
+  const db = getDb()
+  const now = new Date().toISOString()
+  db.prepare(`
+    UPDATE sheets_queue
+    SET status = 'pending', retries = 0, error = NULL, next_retry_at = NULL, updated_at = @now
+    WHERE batch_id = @batchId AND status = 'failed'
+  `).run({ batchId, now })
+}
+
+export function setSheetsWrittenAt(batchId: string): void {
+  const db = getDb()
+  const all = db.prepare(
+    "SELECT status FROM sheets_queue WHERE batch_id = ?"
+  ).all(batchId) as { status: string }[]
+  if (all.length === 0) return
+  const allDone = all.every((r) => r.status === 'done')
+  if (allDone) {
+    db.prepare(`
+      UPDATE water_report_batches SET sheets_written_at = ? WHERE id = ?
+    `).run(new Date().toISOString(), batchId)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Poll Signals (Phase 3 — Gmail Push)
+// ---------------------------------------------------------------------------
+
+export type PollerName = 'wfdo' | 'wf1' | 'team3' | 'eta'
+
+export function insertPollSignal(poller: PollerName): void {
+  const db = getDb()
+  const id = require('crypto').randomUUID() as string
+  db.prepare(
+    'INSERT INTO poll_signals (id, poller, created_at, processed) VALUES (?, ?, ?, 0)'
+  ).run(id, poller, new Date().toISOString())
+}
+
+export function getPendingPollSignals(): { id: string; poller: PollerName }[] {
+  const db = getDb()
+  return db.prepare(
+    'SELECT id, poller FROM poll_signals WHERE processed = 0 ORDER BY created_at ASC'
+  ).all() as { id: string; poller: PollerName }[]
+}
+
+export function markPollSignalProcessed(id: string): void {
+  const db = getDb()
+  db.prepare('UPDATE poll_signals SET processed = 1 WHERE id = ?').run(id)
+}
+
+// ---------------------------------------------------------------------------
+// Watch State (Phase 3 — Gmail Push registration)
+// ---------------------------------------------------------------------------
+
+export function getWatchExpiry(service: string): string | null {
+  const db = getDb()
+  const row = db.prepare('SELECT expires_at FROM watch_state WHERE service = ?').get(service) as { expires_at: string } | undefined
+  return row?.expires_at ?? null
+}
+
+export function setWatchState(service: string, expiresAt: string, historyId?: string): void {
+  const db = getDb()
+  db.prepare(`
+    INSERT INTO watch_state (service, expires_at, history_id)
+    VALUES (@service, @expiresAt, @historyId)
+    ON CONFLICT (service) DO UPDATE SET expires_at = @expiresAt, history_id = @historyId
+  `).run({ service, expiresAt, historyId: historyId ?? null })
 }
 
 export function insertETAUpdate(record: {

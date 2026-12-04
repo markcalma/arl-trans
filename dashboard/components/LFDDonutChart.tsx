@@ -1,26 +1,51 @@
 'use client'
 
+import { useState } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+
+interface ContainerRow {
+  containerNumber: string
+  lfd: string
+  destination: string
+}
 
 interface Props {
   expired: number
   urgent: number
   soon: number
   safe: number
-  expiredContainers: { containerNumber: string; lfd: string; destination: string }[]
-  urgentContainers: { containerNumber: string; lfd: string; destination: string }[]
+  unknown: number
+  expiredContainers: ContainerRow[]
+  urgentContainers: ContainerRow[]
+  soonContainers: ContainerRow[]
+  safeContainers: ContainerRow[]
+  unknownContainers: ContainerRow[]
 }
 
 const BUCKETS = [
-  { key: 'expired', label: 'Past Due',           color: '#ef4444', bg: 'bg-red-50',    text: 'text-red-700',    border: 'border-red-200' },
-  { key: 'urgent',  label: 'Today or Tomorrow',  color: '#f97316', bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200' },
-  { key: 'soon',    label: '3–5 Days',           color: '#eab308', bg: 'bg-yellow-50', text: 'text-yellow-700', border: 'border-yellow-200' },
-  { key: 'safe',    label: '6+ Days Safe',       color: '#22c55e', bg: 'bg-green-50',  text: 'text-green-700',  border: 'border-green-200' },
+  { key: 'expired', label: 'Past Due',          color: '#ef4444', bg: 'bg-red-50',    text: 'text-red-700',    border: 'border-red-200'    },
+  { key: 'urgent',  label: 'Today or Tomorrow', color: '#f97316', bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200' },
+  { key: 'soon',    label: '3–5 Days',          color: '#eab308', bg: 'bg-yellow-50', text: 'text-yellow-700', border: 'border-yellow-200' },
+  { key: 'safe',    label: '6+ Days Safe',      color: '#22c55e', bg: 'bg-green-50',  text: 'text-green-700',  border: 'border-green-200'  },
+  { key: 'unknown', label: 'No deadline set',   color: '#9ca3af', bg: 'bg-gray-50',   text: 'text-gray-600',   border: 'border-gray-200'   },
 ] as const
 
-export function LFDDonutChart({ expired, urgent, soon, safe, expiredContainers, urgentContainers }: Props) {
-  const counts: Record<string, number> = { expired, urgent, soon, safe }
-  const total = expired + urgent + soon + safe
+export function LFDDonutChart({
+  expired, urgent, soon, safe, unknown,
+  expiredContainers, urgentContainers, soonContainers, safeContainers, unknownContainers,
+}: Props) {
+  const [openBuckets, setOpenBuckets] = useState<Set<string>>(new Set())
+
+  const counts: Record<string, number> = { expired, urgent, soon, safe, unknown }
+  const containerMap: Record<string, ContainerRow[]> = {
+    expired: expiredContainers,
+    urgent:  urgentContainers,
+    soon:    soonContainers,
+    safe:    safeContainers,
+    unknown: unknownContainers,
+  }
+  const total = expired + urgent + soon + safe + unknown
 
   const chartData = BUCKETS
     .map((b) => ({ name: b.label, value: counts[b.key], color: b.color }))
@@ -28,7 +53,14 @@ export function LFDDonutChart({ expired, urgent, soon, safe, expiredContainers, 
 
   if (total === 0) return null
 
-  const urgentList = [...expiredContainers, ...urgentContainers].slice(0, 8)
+  function toggle(key: string) {
+    setOpenBuckets((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
 
   return (
     <div className="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.06)] p-6">
@@ -39,7 +71,7 @@ export function LFDDonutChart({ expired, urgent, soon, safe, expiredContainers, 
 
       <div className="flex flex-col md:flex-row gap-8">
         {/* Donut */}
-        <div className="flex flex-col items-center gap-3 shrink-0">
+        <div className="shrink-0 flex items-start justify-center">
           <div className="relative w-52 h-52">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -71,45 +103,57 @@ export function LFDDonutChart({ expired, urgent, soon, safe, expiredContainers, 
           </div>
         </div>
 
-        {/* Legend + counts */}
-        <div className="flex-1 space-y-2.5">
-          {BUCKETS.map((b) => (
-            <div
-              key={b.key}
-              className={`flex items-center justify-between ${b.bg} border ${b.border} rounded-xl px-5 py-3`}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
-                <span className={`text-sm font-semibold ${b.text}`}>{b.label}</span>
+        {/* Clickable bucket rows */}
+        <div className="flex-1 space-y-2">
+          {BUCKETS.map((b) => {
+            const count = counts[b.key]
+            const list = containerMap[b.key]
+            const isOpen = openBuckets.has(b.key)
+
+            return (
+              <div key={b.key} className={`${b.bg} border ${b.border} rounded-xl overflow-hidden`}>
+                <button
+                  onClick={() => count > 0 && toggle(b.key)}
+                  disabled={count === 0}
+                  className={`w-full flex items-center justify-between px-5 py-3 transition-opacity ${count > 0 ? 'cursor-pointer hover:opacity-75' : 'cursor-default'}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
+                    <span className={`text-sm font-semibold ${b.text}`}>{b.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-3xl font-bold tabular-nums ${b.text}`}>{count}</span>
+                    {count > 0 && (
+                      isOpen
+                        ? <ChevronDown size={15} className={b.text} />
+                        : <ChevronRight size={15} className={b.text} />
+                    )}
+                  </div>
+                </button>
+
+                {isOpen && list.length > 0 && (
+                  <div className={`border-t ${b.border} max-h-72 overflow-y-auto`}>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-1 p-3">
+                      {list.map((c) => (
+                        <div
+                          key={c.containerNumber}
+                          className="flex items-center justify-between bg-white rounded-lg px-4 py-2.5"
+                        >
+                          <span className="font-mono text-sm font-semibold text-foreground">{c.containerNumber}</span>
+                          <div className="flex items-center gap-3 text-sm">
+                            <span className="text-muted">{c.destination}</span>
+                            <span className={`font-semibold ${b.text}`}>{c.lfd ? `LFD ${c.lfd}` : '—'}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-              <span className={`text-3xl font-bold tabular-nums ${b.text}`}>{counts[b.key]}</span>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
-
-      {/* Urgent container list */}
-      {urgentList.length > 0 && (
-        <div className="mt-6 border-t border-background pt-5">
-          <p className="text-sm font-semibold text-foreground mb-3">
-            {expiredContainers.length > 0 ? '🔴 Needs immediate attention' : '🟠 Due very soon'}
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {urgentList.map((c) => (
-              <div
-                key={c.containerNumber}
-                className="flex items-center justify-between bg-background rounded-lg px-4 py-2.5"
-              >
-                <span className="font-mono text-sm font-semibold text-foreground">{c.containerNumber}</span>
-                <div className="flex items-center gap-3 text-sm text-muted">
-                  <span>{c.destination}</span>
-                  <span className="font-medium text-foreground">LFD {c.lfd}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

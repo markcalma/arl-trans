@@ -337,6 +337,7 @@ export interface DashboardData {
   lfdUrgent: WF1Container[]       // today or tomorrow
   lfdSoon: WF1Container[]         // 3–5 days
   lfdSafe: WF1Container[]         // 6+ days
+  lfdUnknown: WF1Container[]      // no ETA or freeDays — LFD cannot be computed
   pendingWF1Count: number
   pendingDOCount: number
   readyDOCount: number
@@ -377,9 +378,13 @@ export function getDashboardData(): DashboardData {
   const lfdUrgent: WF1Container[] = []
   const lfdSoon: WF1Container[] = []
   const lfdSafe: WF1Container[] = []
+  const lfdUnknown: WF1Container[] = []
 
   for (const c of allContainers) {
-    if (!c.lfd) continue
+    if (!c.lfd) {
+      lfdUnknown.push(c)
+      continue
+    }
     const lfd = c.lfd.slice(0, 10)
     if (lfd < todayStr) {
       lfdExpired.push(c)
@@ -431,6 +436,7 @@ export function getDashboardData(): DashboardData {
     lfdUrgent,
     lfdSoon,
     lfdSafe,
+    lfdUnknown,
     pendingWF1Count: pendingWF1.cnt,
     pendingDOCount: pendingDO.cnt,
     readyDOCount: readyDO.cnt,

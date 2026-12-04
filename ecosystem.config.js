@@ -19,7 +19,8 @@ module.exports = {
       name: 'arl-worker',
       cwd: './dashboard',
       script: 'node_modules/.bin/tsx',
-      args: '../worker/index.ts',
+      // --env-file loads dashboard/.env.local so GOOGLE_CLIENT_ID, ANTHROPIC_API_KEY etc. are set.
+      args: '--env-file=.env.local ../worker/index.ts',
       env: {
         NODE_ENV: 'production',
       },

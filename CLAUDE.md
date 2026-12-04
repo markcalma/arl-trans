@@ -718,3 +718,63 @@ c.on('ready', () => {
   });
 }).connect({host:'72.62.199.171',port:22,username:'root',password:'Bugoykini.72893'});
 ```
+
+**What was done (session 24 — 2026-12-04, stability fixes + rebuild plan + Phase 0 & 1 complete):**
+
+**Stability fixes (critical — deployed):**
+- **Root cause of crashes found**: All 4 Gmail pollers were using `newer_than:90d` — scanning 90 days of email every 60s, hitting quota (403) and spiking CPU to 50%+. Fixed to `newer_than:7d` for normal polling (force scan from admin keeps 90d).
+- **Poller staggering**: All 4 pollers now start 15s apart (was simultaneous) to avoid quota spikes.
+- Both fixes deployed via `upload-build.mjs`. VPS CPU dropped from 50.9% → 11.6% immediately.
+
+**Dashboard fixes (deployed):**
+- **Location normalization**: `normalizeLocation()` added to `lib/db.ts`. "Stockton, California" + "STOCKTON" now merge into "Stockton: 633". "Exton, Pennsylvania" + "EXTON" merge into "Exton / PA: 428".
+- **Date fix**: New `components/ClientDate.tsx` — renders date in browser timezone, not VPS UTC.
+- **lfdUnknown bucket**: Containers with no LFD (no ETA or freeDays) now show as "No deadline set" (gray) in donut chart. `Active Containers` count now includes ALL containers, not just those with LFD.
+
+**Google Sheets audit (ran compare script):**
+- 0 containers in DB missing from Sheet — app writing correctly ✅
+- Sheet has 855 Stockton + 1,574 Exton extra rows = historical manual entries pre-app (expected)
+- Full row counts: STOCKTON 1,497 | Exton/PA 2,002 | VACAVILLE 643 | Ontario Amer 1,316 | CARSON 81 | OAKLAND 57
+
+**Rebuild plan written** (`docs/rebuild/REBUILD-PLAN.md` — committed `ca8d041`):
+- 5 phases, parallel execution graph
+- Phases 0 (Data Quality), 1 (Worker Separation), 4 (Real-time UI) can start simultaneously
+- Phases 2 (Sheets Queue) and 3 (Gmail Push) start after Phase 1 is on VPS
+
+**Phase 0 — Data Quality: COMPLETE (by parallel session)**
+- `lfdUnknown` bucket in `lib/db.ts` — containers without LFD sorted here
+- `LFDDonutChart.tsx` updated — accepts `unknown` / `unknownContainers` props, gray segment
+- `app/page.tsx` updated — uses `lfdUnknown`, removed subtitle text
+- `components/ClientDate.tsx` — NEW client-side date component
+
+**Phase 1 — Worker Separation: COMPLETE (by parallel session, NOT YET DEPLOYED)**
+- `worker/` directory created at repo root (sibling to `dashboard/`)
+  - `index.ts` — entry point, starts all 4 pollers with 15s stagger
+  - `poller-do.ts`, `poller-wf1.ts`, `poller-eta.ts`, `poller-t3.ts` — moved from dashboard
+  - `package.json` — uses `tsx` from `dashboard/node_modules` (cwd trick)
+  - `tsconfig.json`
+- `dashboard/instrumentation.ts` — `startPoller()` removed. Dashboard no longer starts background work.
+- `dashboard/lib/poller.ts` — now on-demand only (used by `/api/poll-now/*` admin routes)
+- `ecosystem.config.js` at repo root — defines all 3 PM2 processes:
+  - `arl-dashboard`: `next start` from `./dashboard`, port 3002
+  - `arl-worker`: `tsx --env-file=.env.local ../worker/index.ts` from `./dashboard` (uses dashboard cwd so lib paths resolve correctly)
+  - `arl-redact`: `./start.sh` from `./redact`
+
+**NOT YET DONE:**
+- Phase 1 not deployed to VPS — need to `upload-build.mjs` + upload worker files + `pm2 start ecosystem.config.js --only arl-worker`
+- Phase 2 (Sheets Write Queue) — waiting for Phase 1 on VPS
+- Phase 3 (Gmail Push Notifications) — waiting for Phase 1 on VPS
+- Phase 4 (Real-time UI / SSE) — independent, not started yet
+- Approve Stockton 12/3 (107) and Exton 12/3 (56) — still pending_review
+- Reject Test8 batch (Oct 26, `bfdcd859`) — still pending
+
+**Next session — how to continue:**
+1. Say "continue" — read this checkpoint
+2. Deploy Phase 0 + Phase 1:
+   a. `cd dashboard && npm run build && node upload-build.mjs` (deploys dashboard, restarts arl-dashboard)
+   b. Upload `worker/` files to VPS via SFTP to `/opt/arl-trans/worker/`
+   c. Upload `ecosystem.config.js` to `/opt/arl-trans/ecosystem.config.js`
+   d. SSH: `cd /opt/arl-trans && pm2 start ecosystem.config.js --only arl-worker && pm2 save`
+   e. SSH: `pm2 logs arl-worker --lines 20` — verify polling starts, no crashes
+3. After confirming arl-worker is stable (2 min, no PM2 restarts): start Sessions D and E
+4. Approve the 2 pending Dec Team3 batches + reject Test8 from the Water Reports page

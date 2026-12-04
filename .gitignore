@@ -13,7 +13,9 @@ redact/*.pdf
 
 # Generated / local
 dashboard/tsconfig.tsbuildinfo
+dashboard/nextjs-min.tar.gz
 .playwright-mcp/
+.superpowers/
 amercare-sample-emails/
 materials/
 

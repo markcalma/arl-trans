@@ -81,7 +81,7 @@ export async function pollNewDOs(force = false): Promise<GmailMessage[]> {
 
   const q = force
     ? 'has:attachment newer_than:90d -category:promotions -category:social'
-    : 'is:unread has:attachment newer_than:90d -category:promotions -category:social'
+    : 'is:unread has:attachment newer_than:7d -category:promotions -category:social'
 
   const listRes = await gmail.users.messages.list({ userId: 'me', q, maxResults: 50 })
   const messages = listRes.data.messages ?? []
@@ -272,7 +272,7 @@ export async function pollWaterReportEmails(force = false): Promise<GmailMessage
 
   const q = force
     ? 'newer_than:90d -category:promotions -category:social'
-    : 'is:unread newer_than:90d -category:promotions -category:social'
+    : 'is:unread newer_than:7d -category:promotions -category:social'
   const listRes = await gmail.users.messages.list({ userId: 'me', q, maxResults: 50 })
   const messages = listRes.data.messages ?? []
   if (messages.length === 0) return []
@@ -353,7 +353,7 @@ export async function pollETAUpdateEmails(force = false): Promise<GmailMessage[]
 
   const q = force
     ? 'newer_than:90d -category:promotions -category:social'
-    : 'is:unread newer_than:90d -category:promotions -category:social'
+    : 'is:unread newer_than:7d -category:promotions -category:social'
   const listRes = await gmail.users.messages.list({ userId: 'me', q, maxResults: 50 })
   const messages = listRes.data.messages ?? []
   if (messages.length === 0) return []
@@ -414,7 +414,7 @@ export async function pollTeamThreeEmails(force = false): Promise<GmailMessage[]
 
   const q = force
     ? 'newer_than:90d -category:promotions -category:social'
-    : 'is:unread newer_than:90d -category:promotions -category:social'
+    : 'is:unread newer_than:7d -category:promotions -category:social'
   const listRes = await gmail.users.messages.list({ userId: 'me', q, maxResults: 50 })
   const messages = listRes.data.messages ?? []
   if (messages.length === 0) return []
@@ -460,4 +460,24 @@ export async function pollTeamThreeEmails(force = false): Promise<GmailMessage[]
   }
 
   return results
+}
+
+// Registers a Gmail push watch against a Pub/Sub topic.
+// Returns { expiresAt, historyId } on success or throws on error.
+// Pre-requisite: GCP Pub/Sub topic must exist and gmail-api-push@system.gserviceaccount.com
+// must have publisher role. See docs/rebuild/REBUILD-PLAN.md Phase 3 setup notes.
+export async function watchGmailInbox(topicName: string): Promise<{ expiresAt: string; historyId: string }> {
+  const auth = getAuthClient()
+  const gmail = google.gmail({ version: 'v1', auth })
+  const res = await gmail.users.watch({
+    userId: 'me',
+    requestBody: { topicName, labelIds: ['INBOX'] },
+  })
+  const expiration = res.data.expiration
+  const historyId = res.data.historyId ?? '0'
+  if (!expiration) throw new Error('Gmail watch() returned no expiration')
+  return {
+    expiresAt: new Date(Number(expiration)).toISOString(),
+    historyId: String(historyId),
+  }
 }

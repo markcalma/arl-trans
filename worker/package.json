@@ -1,0 +1,13 @@
+{
+  "name": "arl-worker",
+  "version": "1.0.0",
+  "description": "ARL-Trans background worker — Gmail polling and Sheets writes",
+  "type": "module",
+  "scripts": {
+    "start": "cd ../dashboard && node_modules/.bin/tsx ../worker/index.ts",
+    "dev": "cd ../dashboard && node_modules/.bin/tsx watch ../worker/index.ts"
+  },
+  "dependencies": {
+    "tsx": "^4.23.15"
+  }
+}

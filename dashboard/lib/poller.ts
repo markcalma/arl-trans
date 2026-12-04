@@ -1,3 +1,5 @@
+// On-demand poll runners — called by /api/poll-now/* admin routes.
+// Scheduled polling (every 60s) is handled by the arl-worker process (ecosystem.config.js).
 import { pollNewDOs, pollWaterReportEmails, pollETAUpdateEmails, pollTeamThreeEmails } from './gmail'
 import { parseAllDOsFromPdf, parseETAUpdateEmail } from './claude'
 import { insertDOOrder, gmailIdExists, insertWF1Batch, wf1GmailIdExists, etaUpdateGmailIdExists, insertETAUpdate } from './db'
@@ -10,24 +12,6 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 
 const PDF_DIR = path.join(process.cwd(), 'data', 'pdfs')
-const POLL_INTERVAL_MS = 60_000
-
-let pollerStarted = false
-
-export function startPoller(): void {
-  if (pollerStarted) return
-  pollerStarted = true
-
-  console.log('[poller] Started — checking Gmail every 60s (WF-DO + WF1 + ETA + Team3)')
-  runDoPoll()
-  runWF1Poll()
-  runETAUpdatePoll()
-  runTeamThreePoll()
-  setInterval(runDoPoll, POLL_INTERVAL_MS)
-  setInterval(runWF1Poll, POLL_INTERVAL_MS)
-  setInterval(runETAUpdatePoll, POLL_INTERVAL_MS)
-  setInterval(runTeamThreePoll, POLL_INTERVAL_MS)
-}
 
 export async function runDoPoll(force = false): Promise<{ ingested: number; error: string | null }> {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET || !process.env.ANTHROPIC_API_KEY) {

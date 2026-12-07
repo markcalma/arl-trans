@@ -779,6 +779,37 @@ c.on('ready', () => {
 3. After confirming arl-worker is stable (2 min, no PM2 restarts): start Sessions D and E
 4. Approve the 2 pending Dec Team3 batches + reject Test8 from the Water Reports page
 
+**What was done (session 27 — 2026-12-07, checkpoint + video prep):**
+
+- No code changes this session.
+- Live team demo was **postponed** — next session goal is to record a **video walkthrough** for the team instead.
+- App is live and stable at `https://arltransops.com`.
+
+**Current app state (as of 2026-12-07):**
+- VPS: arl-dashboard (online, 18 restarts), arl-worker (online, 95 restarts, stable 7h+ uptime), arl-redact (online, 7 restarts). CPU ~10% idle.
+- Water Reports: 17 approved, 1 rejected (Test8), 1 pending_review (new batch arrived Dec 5 — needs approval before recording)
+- Delivery Orders: ~268 pending_redaction, 4 needs_manual_review, 1 sent
+- 16 DOs in DB have comma-separated container numbers (e.g. `WHSU5230321,WHSU5611441`) — Claude returned both containers in one field. Lorene needs to manually correct these in the Review stage. New DOs going forward are split correctly (fix deployed Dec 4).
+- Sheets queue: 0 pending — clean.
+
+**Before recording the video:**
+1. Approve the 1 pending water report at `/water-report` → triggers Sheets write, good live demo
+2. Send a fresh DO email (PDF attachment) to `test-app@clarkeysai.com` — wait 60s — it will appear in `/wf-do`
+3. Send a fresh water report email (xlsx) — wait 60s — it will appear in `/water-report`
+4. Have Google Sheet open in separate tab to show Sheets updating live
+
+**Video demo flow (suggested):**
+1. Dashboard (`/`) — stat cards, LFD donut, location chart, weekly arrivals
+2. Water Reports (`/water-report`) — show fresh pending batch → Approve → Sheets → show blue rows in Sheet
+3. DO Redaction (`/wf-do`) — open fresh DO → redact → stamp logo → Review fields → Mark as Sent
+4. Admin (`/admin`) — Gmail connected, pollers running, force scan button
+5. Close with dashboard refreshed showing updated numbers
+
+**Standard deploy (if any changes needed before recording):**
+```bash
+cd dashboard && npm run build && node upload-build.mjs
+```
+
 **What was done (session 26 — 2026-12-04, end-to-end audit + bug fixes):**
 
 **Audit findings:**
